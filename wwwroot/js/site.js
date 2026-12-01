@@ -19,6 +19,19 @@ document.addEventListener('DOMContentLoaded',()=>{
   const field=visibleOkcode(); if(!field)return;
   e.preventDefault(); field.focus(); field.select();
  });
+ // Kısayollar: Ctrl+D notu düzenlemeye açar, Ctrl+S düzenlenen notu kaydeder (kaydedince okuma ekranına dönülür), Ctrl+H editörde vurgular.
+ document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='h'&&e.target.matches?.('textarea[data-hl-field]')){e.preventDefault(); window.abapHL?.markTextarea(e.target,'yellow'); return;}
+  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat)return;
+  const key=e.key.toLowerCase();
+  if(key==='d'){
+   const link=[...document.querySelectorAll('[data-edit-link]')].find(a=>a.offsetParent!==null);
+   if(link){e.preventDefault(); link.click();}
+  }else if(key==='s'){
+   const form=e.target.closest?.('form:has([data-image-tools])')||document.querySelector('form:has([data-image-tools])');
+   if(form){e.preventDefault(); form.requestSubmit();}
+  }
+ });
  for(const field of okcodes){
   field.addEventListener('keydown',e=>{if(e.key==='Escape'){field.value='';field.blur();}});
   field.form?.addEventListener('submit',e=>{if(!field.value.trim()){e.preventDefault();field.focus();}});
@@ -35,20 +48,70 @@ document.addEventListener('DOMContentLoaded',()=>{
  const layout=document.querySelector('.reading-layout');
  if(layout){
   const KEY='okuma-konum';
+  const header=()=>document.querySelector('header.session-bar')?.offsetHeight??0;
+  const store=extra=>{try{sessionStorage.setItem(KEY,JSON.stringify({t:Date.now(),y:scrollY,lists:[...layout.querySelectorAll('.note-list')].map(l=>l.scrollTop),...extra}));}catch{}};
+  // Okunan yer: ekranın üstündeki ilk görünen satırın not gövdesindeki konumu (data-start + parça içi konum, vurgu işaretleri hariç).
+  const readingPos=()=>{
+   const body=layout.querySelector('.doc-body'); if(!body)return null;
+   const segs=[...body.querySelectorAll('[data-start]')]; if(!segs.length)return null;
+   const top=header()+8, r=body.getBoundingClientRect();
+   const seg=segs.find(el=>el.getBoundingClientRect().bottom>top)??segs[segs.length-1];
+   let pos=+seg.dataset.start;
+   const box=seg.getBoundingClientRect();
+   if(box.top<top){
+    const range=document.caretRangeFromPoint?.(Math.min(box.left+4,r.right-1),top+4);
+    const span=range?.startContainer?.parentElement?.closest('[data-o]');
+    if(span&&seg.contains(span))pos+=(+span.dataset.o)+range.startOffset;
+   }
+   return pos;
+  };
   layout.addEventListener('click',e=>{
-   const link=e.target.closest('.note-sidebar a[href]'); if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;
-   try{sessionStorage.setItem(KEY,JSON.stringify({t:Date.now(),y:scrollY,lists:[...layout.querySelectorAll('.note-list')].map(l=>l.scrollTop)}));}catch{}
+   if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;
+   if(e.target.closest('.note-sidebar a[href]'))store({});
+   else if(e.target.closest('[data-edit-link]'))store({edit:readingPos()});
   });
+  // Kaydedince/vazgeçince okuma ekranı düzenlenen yerden açılır.
+  const editBody=layout.querySelector('.inline-edit textarea[name="Body"]');
+  if(editBody){
+   const form=editBody.form;
+   const keep=()=>store({read:editBody.selectionStart});
+   form.addEventListener('submit',keep);
+   form.querySelector('.actions a[href]')?.addEventListener('click',keep);
+  }
   let saved=null; try{saved=JSON.parse(sessionStorage.getItem(KEY)||'null'); sessionStorage.removeItem(KEY);}catch{}
   const lists=[...layout.querySelectorAll('.note-list')];
   if(saved&&Date.now()-saved.t<15000){
    lists.forEach((l,i)=>{if(saved.lists[i]!=null)l.scrollTop=saved.lists[i];});
-   const header=document.querySelector('header.session-bar')?.offsetHeight??0;
    const doc=layout.querySelector('.note-document');
-   const docTop=doc?doc.getBoundingClientRect().top+scrollY-header-12:0;
+   const docTop=doc?doc.getBoundingClientRect().top+scrollY-header()-12:0;
    const stacked=getComputedStyle(layout.querySelector('.note-sidebar')).position!=='sticky'; // telefonda liste notun üstünde
    // Kullanıcı notun hizasına kadar inmişse (ya da telefondaysa) yeni not baştan görünsün; değilse sayfa olduğu yerde kalsın.
    scrollTo({top:stacked||saved.y>docTop?docTop:saved.y,behavior:'instant'});
+   // Düzenle: imleç okunan satıra konur, kutu o satır en üstte görünecek şekilde kaydırılır.
+   if(editBody&&typeof saved.edit==='number'){
+    const text=editBody.value, pos=Math.min(saved.edit,text.length);
+    editBody.value=text.slice(0,pos); const h=editBody.scrollHeight; editBody.value=text;
+    editBody.focus({preventScroll:true}); editBody.setSelectionRange(pos,pos);
+    const line=parseFloat(getComputedStyle(editBody).lineHeight)||20;
+    editBody.scrollTop=Math.max(0,h-line*2);
+    const er=editBody.getBoundingClientRect();
+    if(er.top<header()||er.top>innerHeight*0.5)scrollTo({top:er.top+scrollY-header()-60,behavior:'instant'});
+   }
+   // Kaydet/Vazgeç sonrası: düzenlenen yeri içeren parça ekranın üstüne getirilir.
+   if(!editBody&&typeof saved.read==='number'){
+    const segs=[...layout.querySelectorAll('.doc-body [data-start]')];
+    const seg=segs.filter(el=>+el.dataset.start<=saved.read).pop();
+    if(seg&&seg!==segs[0]){
+     // Üstteki resimler sonradan yüklenip boy değiştirdikçe parça yerinde tutulur; kullanıcı kaydırınca bırakılır.
+     const pin=()=>scrollTo({top:seg.getBoundingClientRect().top+scrollY-header()-24,behavior:'instant'});
+     const above=[...layout.querySelectorAll('.doc-body img')].filter(i=>i.compareDocumentPosition(seg)&Node.DOCUMENT_POSITION_FOLLOWING);
+     let held=true; const release=()=>{held=false;};
+     ['wheel','touchstart','keydown','mousedown'].forEach(t=>addEventListener(t,release,{once:true,passive:true}));
+     setTimeout(release,5000);
+     for(const img of above){img.loading='eager'; if(!img.complete)img.addEventListener('load',()=>{if(held)pin();},{once:true});}
+     pin();
+    }
+   }
   }
   // Seçili satır listede görünmüyorsa görünür yapılır (sayfa kaydırılmadan).
   for(const l of lists){
@@ -101,19 +164,9 @@ document.addEventListener('DOMContentLoaded',()=>{
  const markerBody=document.querySelector('[data-marker-note]');
  if(markerBody){
   const token=()=>document.querySelector('input[name="__RequestVerificationToken"]')?.value;
-  const tool=document.querySelector('[data-hl-tool]');
-  const bubble=document.createElement('button');
-  bubble.type='button'; bubble.className='hl-bubble'; bubble.hidden=true; document.body.append(bubble);
-  let pending=null, current=null; // pending: balondaki iş; current: o anki seçimden çıkan iş
-  const hide=()=>{bubble.hidden=true; pending=null;};
-  // Balon seçimin son satırının sağına; sığmazsa altına konur.
-  const show=(rect,label,job)=>{
-   pending=job; bubble.innerHTML=label; bubble.hidden=false;
-   const w=bubble.offsetWidth, h=bubble.offsetHeight;
-   let x=rect.right+8, y=rect.top+rect.height/2-h/2;
-   if(x+w>innerWidth-8){x=Math.max(8,Math.min(rect.right-w,innerWidth-w-8)); y=rect.bottom+8;}
-   bubble.style.left=x+'px'; bubble.style.top=Math.max(8,y)+'px';
-  };
+  let current=null; // o anki seçimden çıkan iş (H kısayolu)
+  // Renk balonu dosyanın sonundaki fosforlu kalem bölümünde: abapHL.show(konum, kaldırılabilir mi, renk => ...).
+  const show=(rect,canRemove,ranges)=>window.abapHL?.show(rect,canRemove,color=>run({ranges,on:color!=null,color:color??undefined}));
   // (düğüm, ofset) → {seg, o}. Seçim sınırı parçanın kendisindeyse ofset çocuk sırasıdır.
   const pos=(node,off)=>{
    let el=node.nodeType===1?node:node.parentElement; if(!el)return null;
@@ -140,7 +193,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     end:b&&b.seg===s?b.o:s.textContent.length})).filter(r=>r.end>r.start&&!/^\s*$/.test(r.el.textContent.slice(r.start,r.end)));
    if(!ranges.length)return null;
    const rects=[...range.getClientRects()].filter(r=>r.width>0);
-   return {ranges:ranges.map(({el,...r})=>r),rect:rects.at(-1)||range.getBoundingClientRect()};
+   const hasMark=[...markerBody.querySelectorAll('mark.hl')].some(m=>range.intersectsNode(m));
+   return {ranges:ranges.map(({el,...r})=>r),rect:rects.at(-1)||range.getBoundingClientRect(),hasMark};
   };
   const refresh=async()=>{
    const html=await (await fetch(location.href,{headers:{'X-Requested-With':'fetch'}})).text();
@@ -148,11 +202,11 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(fresh){markerBody.innerHTML=fresh.innerHTML; markerBody.dataset.stamp=fresh.dataset.stamp;}
   };
   const run=async job=>{
-   if(!job)return; hide(); getSelection()?.removeAllRanges(); current=null; if(tool)tool.disabled=true;
+   if(!job)return; window.abapHL?.hide(); getSelection()?.removeAllRanges(); current=null;
    try{
     for(const r of job.ranges){
      const res=await fetch('/Notes/Mark',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token()},
-      body:JSON.stringify({id:+markerBody.dataset.markerNote,segment:r.seg,start:r.start,end:r.end,on:job.on,stamp:markerBody.dataset.stamp})});
+      body:JSON.stringify({id:+markerBody.dataset.markerNote,segment:r.seg,start:r.start,end:r.end,on:job.on,color:job.color,stamp:markerBody.dataset.stamp})});
      if(res.status===409){alert('Not bu arada değişmiş; sayfa yenileniyor.'); location.reload(); return;}
      if(!res.ok)throw new Error(res.status);
      markerBody.dataset.stamp=(await res.json()).stamp;
@@ -160,28 +214,62 @@ document.addEventListener('DOMContentLoaded',()=>{
     await refresh();
    }catch{alert('Vurgu kaydedilemedi.');}
   };
-  // Seçim değiştikçe başlıktaki düğme açılır/kapanır.
-  document.addEventListener('selectionchange',()=>{const s=fromSelection(); current=s?{ranges:s.ranges,on:true}:null; if(tool)tool.disabled=!current;});
-  for(const b of [bubble,tool].filter(Boolean)) b.addEventListener('mousedown',e=>e.preventDefault()); // seçim kaybolmasın
-  bubble.addEventListener('click',()=>run(pending));
-  tool?.addEventListener('click',()=>run(current));
-  const onSelect=()=>{
-   const s=fromSelection();
-   if(s)show(s.rect,'<span aria-hidden="true">✎</span> Vurgula',{ranges:s.ranges,on:true}); else if(pending?.on)hide();
-  };
-  document.addEventListener('mouseup',e=>{if(e.target!==bubble&&e.target!==tool)setTimeout(onSelect,0);});
-  document.addEventListener('keyup',e=>{if(e.shiftKey||e.key==='Shift')onSelect();});
+  document.addEventListener('selectionchange',()=>{const s=fromSelection(); current=s?{ranges:s.ranges,on:true,color:'yellow'}:null;});
+  // Fareyle (ya da Shift+ok ile) metin seçilince renk balonu açılır.
+  const onSelect=()=>{const s=fromSelection(); if(s)show(s.rect,s.hasMark,s.ranges);};
+  document.addEventListener('mouseup',e=>{if(!e.target.closest?.('.hl-bubble,textarea'))setTimeout(onSelect,0);});
+  document.addEventListener('keyup',e=>{if((e.shiftKey||e.key==='Shift'||(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')&&!e.target.closest?.('input,textarea'))onSelect();});
   document.addEventListener('keydown',e=>{
-   if(e.key==='Escape')hide();
    if((e.key==='h'||e.key==='H')&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&current&&!e.target.closest?.('input,textarea,select,[contenteditable]')){e.preventDefault(); run(current);}
   });
   markerBody.addEventListener('click',e=>{
    const m=e.target.closest('mark.hl'); if(!m||!getSelection().isCollapsed)return;
    const seg=m.closest('[data-seg]'), o=+m.dataset.o;
-   show(m.getBoundingClientRect(),'<span aria-hidden="true">⌫</span> Vurguyu kaldır',{ranges:[{seg:+seg.dataset.seg,start:o,end:o+m.textContent.length}],on:false});
+   show(m.getBoundingClientRect(),true,[{seg:+seg.dataset.seg,start:o,end:o+m.textContent.length}]);
   });
-  document.addEventListener('mousedown',e=>{if(e.target!==bubble&&!e.target.closest?.('mark.hl'))hide();});
-  addEventListener('scroll',hide,{passive:true,capture:true});
+
+  // Resim boyutu: resmin üstündeki %25/%50/%75/%100/Asıl düğmeleri ya da sağ alt köşedeki tutamaç sürüklenerek.
+  // Genişlik metin alanına göre yüzde olarak gövdeye yazılır ("[resim:3 50%]"); width null = resmin kendi boyu.
+  const applyWidth=(fig,width)=>{
+   fig.classList.toggle('sized',width!=null);
+   fig.style.width=width!=null?width+'%':'';
+   for(const b of fig.querySelectorAll('[data-img-size]'))b.setAttribute('aria-pressed',String(b.dataset.imgSize===''?width==null:width===+b.dataset.imgSize));
+  };
+  const saveWidth=async(fig,width,before)=>{
+   try{
+    const res=await fetch('/Notes/ImageSize',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token()},
+     body:JSON.stringify({id:+markerBody.dataset.markerNote,order:+fig.dataset.imgOrder,width,stamp:markerBody.dataset.stamp})});
+    if(res.status===409){alert('Not bu arada değişmiş; sayfa yenileniyor.'); location.reload(); return;}
+    if(!res.ok)throw new Error(res.status);
+    markerBody.dataset.stamp=(await res.json()).stamp;
+   }catch{applyWidth(fig,before); alert('Resim boyutu kaydedilemedi.');}
+  };
+  const widthOf=fig=>fig.classList.contains('sized')?parseInt(fig.style.width):null;
+  markerBody.addEventListener('click',e=>{
+   const b=e.target.closest('[data-img-size]'); if(!b)return;
+   const fig=b.closest('.note-figure'), before=widthOf(fig);
+   const width=b.dataset.imgSize===''?null:+b.dataset.imgSize;
+   if(width===before)return;
+   applyWidth(fig,width); saveWidth(fig,width,before);
+  });
+  markerBody.addEventListener('pointerdown',e=>{
+   const handle=e.target.closest('[data-img-resize]'); if(!handle||e.button!==0)return;
+   e.preventDefault();
+   const fig=handle.closest('.note-figure'), box=fig.parentElement.getBoundingClientRect(), before=widthOf(fig);
+   const startX=e.clientX, startW=fig.getBoundingClientRect().width;
+   let width=before;
+   handle.setPointerCapture(e.pointerId); fig.classList.add('resizing');
+   const move=ev=>{
+    width=Math.round(Math.min(100,Math.max(10,(startW+ev.clientX-startX)/box.width*100)));
+    applyWidth(fig,width); fig.dataset.size='%'+width;
+   };
+   const up=()=>{
+    handle.removeEventListener('pointermove',move); handle.removeEventListener('pointerup',up); handle.removeEventListener('pointercancel',up);
+    fig.classList.remove('resizing'); delete fig.dataset.size;
+    if(width!==before)saveWidth(fig,width,before);
+   };
+   handle.addEventListener('pointermove',move); handle.addEventListener('pointerup',up); handle.addEventListener('pointercancel',up);
+  });
  }
  // Arama sonucunda açılan notta aranan ifade işaretlenir ve ilk eşleşmeye kaydırılır.
  // İfade bir arada geçmiyorsa kelimeler ayrı ayrı işaretlenir.
@@ -190,8 +278,13 @@ document.addEventListener('DOMContentLoaded',()=>{
  if(query){
   // Sunucudaki aramayla aynı: İ/I/ı/i birbirinin yerine geçer.
   const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/[iİIı]/g,'[iİIı]');
+  // Joker (* ve +): sunucudaki TextMatch.Pattern ile aynı kural; eşleşen sözcüğün tamamı boyanır.
+  const W='[\\p{L}\\p{N}_/]';
+  const rxOf=t=>/[*+]/.test(t)
+   ?`(?<!${W})`+[...t].map(c=>c==='*'?W+'*?':c==='+'?W:esc(c)).join('')+(t.endsWith('*')?W+'*':`(?!${W})`)
+   :esc(t);
   const mark=pattern=>{
-   const rx=new RegExp(pattern,'gi'), nodes=[], walker=document.createTreeWalker(docBody,NodeFilter.SHOW_TEXT);
+   const rx=new RegExp(pattern,'giu'), nodes=[], walker=document.createTreeWalker(docBody,NodeFilter.SHOW_TEXT);
    while(walker.nextNode()){rx.lastIndex=0; if(rx.test(walker.currentNode.nodeValue))nodes.push(walker.currentNode);}
    for(const node of nodes){
     const frag=document.createDocumentFragment(); let last=0; const text=node.nodeValue; rx.lastIndex=0;
@@ -203,7 +296,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    }
    return nodes.length>0;
   };
-  if(!mark(esc(query))){const words=query.split(/\s+/).filter(w=>w.length>1); if(words.length>1)mark(words.map(esc).join('|'));}
+  if(/[^*+\s]/.test(query)&&!mark(rxOf(query))){const words=query.split(/\s+/).filter(w=>w.length>1&&/[^*+]/.test(w)); if(words.length)mark(words.map(rxOf).join('|'));}
   docBody.querySelector('mark.hl')?.scrollIntoView({block:'center'});
  }
  // Firma alanı sadece Projeler kategorisi seçiliyken gösterilir.
@@ -430,7 +523,296 @@ document.addEventListener('DOMContentLoaded',()=>{
   // Sayfadan çıkarken bekleyen kayıtlar gönderilir.
   addEventListener('pagehide',()=>{for(const id of [...pending.keys()]){const card=board.querySelector(`[data-id="${id}"]`); if(card)saveText(card,true);}});
  }
- // data-confirm taşıyan formlar göndermeden önce onay ister (ör. yarım quiz'i yenileme).
+ // data-confirm taşıyan formlar göndermeden önce onay ister (ör. kod pratiğinde sıfırdan başlama).
  for(const form of document.querySelectorAll('form[data-confirm]'))
   form.addEventListener('submit',e=>{if(form.dataset.confirm&&!confirm(form.dataset.confirm))e.preventDefault();});
+});
+// Nota özel ipuçları (_Tips): "+" yeni kart açar; yazdıkça kaydedilir, boş kart odaktan çıkınca silinir.
+document.addEventListener('DOMContentLoaded',()=>{
+ const box=document.querySelector('[data-tips]'); if(!box)return;
+ const noteId=+box.dataset.tips, list=box.querySelector('[data-tips-list]'), empty=box.querySelector('[data-tips-empty]');
+ const count=box.querySelector('[data-tips-count]'), template=box.querySelector('[data-tip-template]');
+ const token=document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+ const post=(action,data,keepalive=false)=>fetch('/Notes/'+action,{method:'POST',keepalive,headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify(data)})
+  .then(r=>{if(!r.ok)throw new Error(r.status);return r;});
+ const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px';};
+ const refresh=()=>{const n=list.children.length; count.textContent=n; empty.hidden=n>0;};
+ const status=(card,text)=>{card.querySelector('[data-tip-status]').textContent=text;};
+ const timers=new Map();
+ // Yeni kart: ilk yazışta sunucuda oluşturulur (id gelene kadar diğer kayıtlar bekler).
+ const ensure=card=>card.dataset.tipId?Promise.resolve(+card.dataset.tipId)
+  :(card._creating??=post('TipAdd',{noteId,text:''}).then(r=>r.json()).then(j=>{card.dataset.tipId=j.id;return j.id;}));
+ const save=(card,keepalive=false)=>{
+  clearTimeout(timers.get(card)); timers.delete(card);
+  const text=card.querySelector('textarea').value;
+  status(card,'Kaydediliyor…');
+  return ensure(card).then(id=>post('TipUpdate',{id,noteId,text},keepalive)).then(()=>status(card,'Kaydedildi')).catch(()=>status(card,'Kaydedilemedi!'));
+ };
+ const remove=card=>{
+  clearTimeout(timers.get(card)); timers.delete(card);
+  const id=card.dataset.tipId; card.remove(); refresh();
+  if(id)post('TipDelete',{id:+id,noteId}).catch(()=>alert('İpucu silinemedi; sayfayı yenileyip tekrar dene.'));
+  else card._creating?.then(nid=>post('TipDelete',{id:nid,noteId}));
+ };
+ const wire=card=>{
+  const t=card.querySelector('textarea'); fit(t);
+  t.addEventListener('input',()=>{fit(t); status(card,''); clearTimeout(timers.get(card)); timers.set(card,setTimeout(()=>save(card),700));});
+  t.addEventListener('blur',()=>{
+   if(!t.value.trim()){remove(card);return;}
+   if(timers.has(card))save(card);
+  });
+  t.addEventListener('keydown',e=>{if(e.key==='Escape')t.blur();});
+  card.querySelector('[data-tip-delete]').addEventListener('mousedown',e=>e.preventDefault());
+  card.querySelector('[data-tip-delete]').addEventListener('click',()=>{
+   if(t.value.trim()&&!confirm('Bu ipucu silinsin mi?'))return;
+   remove(card);
+  });
+ };
+ list.querySelectorAll('.tip-card').forEach(wire);
+ box.querySelector('[data-tip-add]').addEventListener('click',()=>{
+  const card=template.content.firstElementChild.cloneNode(true);
+  list.append(card); wire(card); refresh();
+  card.querySelector('textarea').focus();
+ });
+ // Kısayollar (notunkilerden önce yakalanır): ipucundayken Ctrl+S hemen kaydeder ve düzenlemeden çıkar;
+ // fare ipuçları sütunundayken Ctrl+D üzerindeki ipucunu (yoksa sonuncuyu, hiç yoksa yenisini) düzenlemeye açar.
+ let hovered=null, overBox=false;
+ box.addEventListener('mouseover',e=>{overBox=true; hovered=e.target.closest('.tip-card');});
+ box.addEventListener('mouseleave',()=>{overBox=false; hovered=null;});
+ const editTip=card=>{const t=card.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length,t.value.length);};
+ document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey)return;
+  const key=e.key.toLowerCase(), card=e.target.closest?.('.tip-card');
+  if(key==='s'&&card&&box.contains(card)){
+   e.preventDefault(); e.stopPropagation();
+   const t=card.querySelector('textarea');
+   if(t.value.trim())save(card);
+   t.blur();
+  }else if(key==='d'&&(card&&box.contains(card)||overBox&&!e.target.closest?.('input,textarea,select'))){
+   e.preventDefault(); e.stopPropagation();
+   if(card)return; // zaten düzenleniyor
+   const target=hovered??list.lastElementChild;
+   if(target)editTip(target); else box.querySelector('[data-tip-add]').click();
+  }
+ },true);
+ // Sayfadan ayrılırken bekleyen kayıtlar gönderilir.
+ addEventListener('pagehide',()=>{for(const card of [...timers.keys()])if(card.dataset.tipId)save(card,true);});
+});
+
+// ---------- Fosforlu kalem (sarı ⟦ ⟧ / kırmızı ⟪ ⟫) ----------
+// Metin fareyle seçilince renk balonu açılır: not okuma ekranı (yukarıda, sunucuya kaydeder), not düzenleme kutuları,
+// yapışkan notlar ve ipuçları. Kutularda işaretler metne yazılır; kutunun arkasındaki ayna (hl-mirror) vurguyu renkli gösterir,
+// işaret karakterleri görünmez (yine de metindedir; Ctrl+Z ile geri alınır).
+document.addEventListener('DOMContentLoaded',()=>{
+ const COLOR={'⟦':1,'⟪':2}, CLOSE={1:'⟧',2:'⟫'}, OPEN={1:'⟦',2:'⟪'};
+ const FIELDS='textarea[name="Body"],textarea[name="Code"],.sticky textarea,.tip-card textarea';
+ // Balon
+ const bubble=document.createElement('div');
+ bubble.className='hl-bubble'; bubble.hidden=true; bubble.setAttribute('role','toolbar'); bubble.setAttribute('aria-label','Vurgula');
+ bubble.innerHTML='<button type="button" data-hl-color="yellow" title="Sarı vurgu"><i class="hl-dot" aria-hidden="true"></i>Sarı</button>'+
+  '<button type="button" data-hl-color="red" title="Kırmızı vurgu"><i class="hl-dot red" aria-hidden="true"></i>Kırmızı</button>'+
+  '<button type="button" data-hl-color="" data-hl-remove title="Vurguyu kaldır"><span aria-hidden="true">⌫</span> Kaldır</button>';
+ document.body.append(bubble);
+ let action=null;
+ const hide=()=>{bubble.hidden=true; action=null;};
+ // Balon seçimin son satırının sağına; sığmazsa altına (ya da üstüne) konur.
+ const show=(rect,canRemove,fn)=>{
+  action=fn; bubble.querySelector('[data-hl-remove]').hidden=!canRemove; bubble.hidden=false;
+  const w=bubble.offsetWidth, h=bubble.offsetHeight;
+  let x=rect.right+8, y=rect.top+rect.height/2-h/2;
+  if(x+w>innerWidth-8){x=Math.max(8,Math.min(rect.right-w,innerWidth-w-8)); y=rect.bottom+8;}
+  if(y+h>innerHeight-8)y=rect.top-h-8;
+  bubble.style.left=x+'px'; bubble.style.top=Math.max(8,y)+'px';
+ };
+ bubble.addEventListener('mousedown',e=>e.preventDefault()); // seçim kaybolmasın
+ bubble.addEventListener('click',e=>{const b=e.target.closest('button'); if(!b||!action)return; const fn=action; hide(); fn(b.dataset.hlColor||null);});
+ document.addEventListener('mousedown',e=>{if(!e.target.closest?.('.hl-bubble'))hide();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!bubble.hidden)hide();});
+ addEventListener('scroll',hide,{passive:true,capture:true});
+
+ // Ham metin ↔ (işaretsiz metin, renk maskesi). map[i]: ham metinde i. konumdan önceki işaretsiz karakter sayısı.
+ const parse=v=>{
+  let plain='', mask=[], map=[], i=0;
+  while(i<v.length){
+   const c=COLOR[v[i]], close=c?v.indexOf(CLOSE[c],i+1):-1;
+   if(c&&close>=0){
+    map[i]=plain.length;
+    for(let j=i+1;j<close;j++){map[j]=plain.length; plain+=v[j]; mask.push(c);}
+    map[close]=plain.length; i=close+1; continue;
+   }
+   map[i]=plain.length; plain+=v[i]; mask.push(0); i++;
+  }
+  map[v.length]=plain.length;
+  return {plain,mask,map};
+ };
+ const build=(plain,mask)=>{
+  let out='', starts=[];
+  for(let k=0;k<plain.length;k++){
+   if(mask[k]&&(k===0||mask[k-1]!==mask[k]))out+=OPEN[mask[k]];
+   starts[k]=out.length; out+=plain[k];
+   if(mask[k]&&(k===plain.length-1||mask[k+1]!==mask[k]))out+=CLOSE[mask[k]];
+  }
+  starts[plain.length]=out.length;
+  return {out,starts};
+ };
+ const selInfo=t=>{
+  const {plain,mask,map}=parse(t.value);
+  const a=map[t.selectionStart], b=map[t.selectionEnd];
+  return {plain,mask,a,b,has:mask.slice(a,b).some(Boolean)};
+ };
+ // Kutudaki seçimi renklendirir (color null: vurguyu kaldırır). Değişiklik geri alınabilir ve input olayıyla kaydedilir.
+ const markTextarea=(t,color)=>{
+  let {plain,mask,a,b}=selInfo(t); if(a>=b)return;
+  if(color){while(a<b&&/\s/.test(plain[a]))a++; while(b>a&&/\s/.test(plain[b-1]))b--; if(a>=b)return;}
+  const value=color==='red'?2:color?1:0;
+  for(let k=a;k<b;k++)mask[k]=value;
+  const {out,starts}=build(plain,mask);
+  if(out===t.value)return;
+  t.focus(); const top=t.scrollTop;
+  t.setSelectionRange(0,t.value.length);
+  // Odak kutuya geçemediyse (gizli panel) execCommand başka yere yazar; o durumda değer doğrudan konur.
+  if(document.activeElement!==t||!document.execCommand('insertText',false,out)){t.value=out; t.dispatchEvent(new Event('input',{bubbles:true}));}
+  t.setSelectionRange(starts[a],starts[b-1]+1); t.scrollTop=top;
+ };
+ window.abapHL={show,hide,markTextarea};
+
+ // Kutularda seçim → balon (fare bırakılan yerin yanında; Shift+ok ile seçimde kutunun üstünde)
+ document.addEventListener('mouseup',e=>{
+  const t=e.target.closest?.(FIELDS); if(!t)return;
+  setTimeout(()=>{
+   if(document.activeElement!==t||t.selectionStart===t.selectionEnd)return;
+   const r=t.getBoundingClientRect();
+   const x=Math.min(Math.max(e.clientX,r.left),r.right), y=Math.min(Math.max(e.clientY,r.top),r.bottom);
+   show(new DOMRect(x,y-10,0,20),selInfo(t).has,color=>markTextarea(t,color));
+  },0);
+ });
+ // Shift+ok ya da Ctrl+A ile seçimde balon kutunun üstünde açılır.
+ const selectAll=e=>(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a';
+ document.addEventListener('keyup',e=>{
+  const t=e.target.closest?.(FIELDS); if(!t||!(e.shiftKey||selectAll(e))||t.selectionStart===t.selectionEnd)return;
+  const r=t.getBoundingClientRect();
+  show(new DOMRect(r.left+r.width/2,r.top,0,24),selInfo(t).has,color=>markTextarea(t,color));
+ });
+
+ // Ayna: kutunun arkasında aynı yazı tipi ve kırılımla metni çizer; vurgular renkli, işaret karakterleri görünmez.
+ const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+ const renderMirror=(t,m)=>{
+  const v=t.value; let html='', i=0, run='';
+  while(i<v.length){
+   const c=COLOR[v[i]], close=c?v.indexOf(CLOSE[c],i+1):-1;
+   if(c&&close>=0){
+    html+=esc(run); run='';
+    html+=`<span class="hl-mk">${v[i]}</span><mark class="hl${c===2?' hl-red':''}">${esc(v.slice(i+1,close))}</mark><span class="hl-mk">${v[close]}</span>`;
+    i=close+1; continue;
+   }
+   run+=v[i]; i++;
+  }
+  m.innerHTML=html+esc(run)+'\n ';
+  m.scrollTop=t.scrollTop;
+ };
+ const PROPS=['fontFamily','fontSize','fontWeight','fontStyle','lineHeight','letterSpacing','wordSpacing','tabSize','textIndent','textTransform','textDecoration',
+  'paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderRadius','boxSizing'];
+ const syncStyle=(t,m)=>{
+  t.classList.remove('hl-on');
+  const cs=getComputedStyle(t);
+  for(const p of PROPS)m.style[p]=cs[p];
+  m.style.color=cs.color; m.style.backgroundColor=cs.backgroundColor; m.style.opacity=cs.opacity;
+  t.style.setProperty('--hl-caret',cs.color);
+  t.classList.add('hl-on');
+  const bars=t.offsetWidth-t.clientWidth-parseFloat(cs.borderLeftWidth)-parseFloat(cs.borderRightWidth);
+  m.style.paddingRight=`calc(${cs.paddingRight} + ${Math.max(0,bars)}px)`;
+  m.style.left=t.offsetLeft+'px'; m.style.top=t.offsetTop+'px';
+  m.style.width=t.offsetWidth+'px'; m.style.height=t.offsetHeight+'px';
+  m.scrollTop=t.scrollTop;
+ };
+ const ro=new ResizeObserver(entries=>{for(const en of entries){const t=en.target; if(t._hlMirror)syncStyle(t,t._hlMirror);}});
+ const attach=t=>{
+  if(t._hlMirror||!t.isConnected)return;
+  const parent=t.parentElement; if(getComputedStyle(parent).position==='static')parent.style.position='relative';
+  const m=document.createElement('div'); m.className='hl-mirror'; m.setAttribute('aria-hidden','true');
+  parent.insertBefore(m,t); t._hlMirror=m; t.dataset.hlField='';
+  syncStyle(t,m); renderMirror(t,m);
+  t.addEventListener('input',()=>{renderMirror(t,m); requestAnimationFrame(()=>syncStyle(t,m));});
+  t.addEventListener('scroll',()=>{m.scrollTop=t.scrollTop;});
+  ro.observe(t);
+ };
+ const scan=root=>{if(root.matches?.(FIELDS))attach(root); for(const t of root.querySelectorAll?.(FIELDS)??[])attach(t);};
+ scan(document);
+ // Sonradan eklenen kartlar (yeni yapışkan not, yeni ipucu), tema ve yapışkan notun tamamlandı durumu değişince ayna yenilenir.
+ new MutationObserver(list=>{for(const r of list)for(const n of r.addedNodes)if(n.nodeType===1&&!n.classList.contains('hl-mirror'))scan(n);}).observe(document.body,{childList:true,subtree:true});
+ const resync=()=>document.querySelectorAll('textarea[data-hl-field]').forEach(t=>t._hlMirror&&syncStyle(t,t._hlMirror));
+ new MutationObserver(resync).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',resync);
+ new MutationObserver(list=>{for(const r of list){const t=r.target.querySelector?.('textarea[data-hl-field]'); if(t)syncStyle(t,t._hlMirror);}})
+  .observe(document.body,{attributes:true,attributeFilter:['class'],subtree:true});
+ document.addEventListener('focusin',e=>{const t=e.target; if(t._hlMirror)renderMirror(t,t._hlMirror);});
+});
+// Kod pratiği (/Pratik/{no}): satır numaralı ABAP editörü. Yapıştırma ve sürükle-bırak kapalı (kod elle yazılsın).
+// Tab/Shift+Tab girinti, Enter önceki satırın girintisini korur, Ctrl+Enter gönderir, Ctrl+S taslağı hemen kaydeder; yazdıkça taslak kaydedilir.
+document.addEventListener('DOMContentLoaded',()=>{
+ // Puan: sürgü ve sayı kutusu birbirini takip eder.
+ const mark=document.querySelector('[data-practice-mark]');
+ if(mark){
+  const range=mark.querySelector('[data-mark-range]'), num=mark.querySelector('[data-mark-number]');
+  range.addEventListener('input',()=>{num.value=range.value;});
+  num.addEventListener('input',()=>{if(num.value!=='')range.value=num.value;});
+ }
+ const ed=document.querySelector('[data-practice-editor]'); if(!ed)return;
+ const form=ed.closest('form'), gutter=document.querySelector('[data-practice-gutter]'), status=document.querySelector('[data-practice-status]');
+ const token=form.querySelector('input[name="__RequestVerificationToken"]')?.value, no=+ed.dataset.no;
+ const IND='  ';
+ const say=t=>{if(status)status.textContent=t;};
+ const renderGutter=()=>{
+  const n=ed.value.split('\n').length;
+  if(gutter._n!==n){gutter._n=n; gutter.textContent=Array.from({length:n},(_,i)=>i+1).join('\n');}
+  gutter.scrollTop=ed.scrollTop;
+ };
+ ed.addEventListener('scroll',()=>{gutter.scrollTop=ed.scrollTop;});
+ renderGutter();
+ // Taslak kaydı
+ let timer=null, dirty=false;
+ const save=(keepalive=false)=>{
+  clearTimeout(timer); if(!dirty||ed.readOnly)return; dirty=false; say('Kaydediliyor…');
+  fetch('/Pratik/Kaydet',{method:'POST',keepalive,headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify({no,code:ed.value})})
+   .then(r=>{if(!r.ok)throw new Error(r.status); say('Taslak kaydedildi');}).catch(()=>{dirty=true; say('Kaydedilemedi, tekrar denenecek');});
+ };
+ const changed=()=>{renderGutter(); if(ed.readOnly)return; dirty=true; say('Yazılıyor…'); clearTimeout(timer); timer=setTimeout(save,1200);};
+ ed.addEventListener('input',changed);
+ addEventListener('pagehide',()=>save(true));
+ form.addEventListener('submit',()=>{clearTimeout(timer); dirty=false;});
+ // Yapıştırma / sürükle-bırak kapalı
+ const block=e=>{if(ed.readOnly)return; e.preventDefault(); say('Yapıştırma kapalı: kodu kendin yaz ✍');};
+ ed.addEventListener('paste',block); ed.addEventListener('drop',block);
+ ed.addEventListener('dragover',e=>e.preventDefault());
+ // Seçimi metinle değiştirir (Ctrl+Z ile geri alınabilsin diye execCommand).
+ const insert=(text,selStart,selEnd)=>{
+  ed.setSelectionRange(selStart,selEnd);
+  if(!document.execCommand('insertText',false,text)){ed.setRangeText(text,selStart,selEnd,'end'); changed();}
+ };
+ const lineStart=pos=>ed.value.lastIndexOf('\n',pos-1)+1;
+ ed.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault(); if(!ed.readOnly)form.requestSubmit(); return;}
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault(); dirty=true; save(); return;}
+  if(ed.readOnly)return;
+  const s=ed.selectionStart, en=ed.selectionEnd, v=ed.value;
+  if(e.key==='Tab'){
+   e.preventDefault();
+   const multi=v.slice(s,en).includes('\n');
+   if(!e.shiftKey&&!multi){insert(IND,s,en); return;}
+   // Birden fazla satır ya da Shift+Tab: seçili satırların hepsi girintilenir/geri alınır.
+   const a=lineStart(s), b=en>s&&v[en-1]==='\n'?en-1:en;
+   const lines=v.slice(a,b).split('\n');
+   const out=lines.map(l=>e.shiftKey?l.replace(/^ {1,2}/,''):IND+l).join('\n');
+   insert(out,a,b); ed.setSelectionRange(a,a+out.length); return;
+  }
+  if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){
+   e.preventDefault();
+   const indent=v.slice(lineStart(s),s).match(/^ */)[0];
+   insert('\n'+indent,s,en); return;
+  }
+ });
+ if(!ed.readOnly){
+  // İmleç kodun sonunda başlasın.
+  ed.focus({preventScroll:true}); ed.setSelectionRange(ed.value.length,ed.value.length);
+ }
 });

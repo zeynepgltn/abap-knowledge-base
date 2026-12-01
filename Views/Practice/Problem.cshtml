@@ -1,0 +1,114 @@
+@model ABAPKnowledgeBase.Controllers.PracticePage
+@using ABAPKnowledgeBase.Services
+@using ABAPKnowledgeBase.Models
+@using System.Text.RegularExpressions
+@using Microsoft.AspNetCore.Html
+@{
+ var p = Model.Problem; var pr = Model.Progress;
+ var status = pr?.Status ?? -1;
+ var submitted = status is PracticeStatus.Submitted or PracticeStatus.Solved or PracticeStatus.Partial;
+ ViewData["Title"] = $"{p.No}. {p.Title} · Kod Pratiği";
+ ViewData["TCode"] = TCodes.Practice;
+ ViewData["Wide"] = true;
+ ViewData["Description"] = $"ABAP kod pratiği, {p.Level.ToLowerInvariant()} problem: {p.Title}.";
+ string LevelCls(string l) => l == PracticeBank.Easy ? "easy" : l == PracticeBank.Hard ? "hard" : "medium";
+ // Problem metninde `kod` ters tırnak içindeki parçalar kod olarak gösterilir.
+ IHtmlContent Inline(string text) => new HtmlString(Regex.Replace(System.Net.WebUtility.HtmlEncode(text), "`([^`]+)`", "<code>$1</code>"));
+ // Editör ilk açılışta verilen tanımlarla başlar (HackerRank'teki başlangıç kodu gibi).
+ var startCode = pr?.Code is { Length: > 0 } saved ? saved : p.Given is null ? "" : p.Given.TrimEnd() + "\n\n";
+ var passed = Model.Checks.Count(c => c.Found);
+}
+<div class="pr-topbar">
+ <a class="back-link" href="/Pratik">← Problemler</a>
+ <span class="muted pr-count">@p.No / @PracticeBank.All.Length · @Model.Solved çözüldü</span>
+ <span class="pr-nav">
+  @if (Model.Prev is { } prev) { <a class="back-link" href="/Pratik/@prev.No" title="@prev.No. @prev.Title" rel="prev">‹ Önceki</a> }
+  @if (Model.NextProblem is { } nx) { <a class="back-link" href="/Pratik/@nx.No" title="@nx.No. @nx.Title" rel="next">Sonraki ›</a> }
+ </span>
+</div>
+
+<div class="pr-layout">
+ <article class="pr-statement">
+  <div class="pr-meta">
+   <span class="pr-no">@p.No</span>
+   <span class="pr-level level-@LevelCls(p.Level)">@p.Level</span>
+   <span class="pr-topic">@p.Topic</span>
+   @if (status == PracticeStatus.Solved) { <span class="pr-status solved">✓ %100</span> }
+   else if (status == PracticeStatus.Partial) { <span class="pr-status partial">%@(pr!.Percent ?? 0) çözüldü</span> }
+  </div>
+  <h1>@p.Title</h1>
+  <p class="pr-text">@Inline(p.Statement)</p>
+  @if (p.Given is not null) {
+   <h2>Verilenler</h2>
+   <pre class="doc-code"><code>@p.Given</code></pre>
+  }
+  <h2>Örnek</h2>
+  <pre class="pr-sample">@p.Example</pre>
+  @if (p.Hint is not null) {
+   <details class="pr-hint"><summary>İpucu</summary><p>@Inline(p.Hint)</p></details>
+  }
+ </article>
+
+ <section class="pr-workspace" aria-label="Kod editörü">
+  <form method="post" action="/Pratik/Gonder" class="pr-form" data-practice-form>
+   @Html.AntiForgeryToken()
+   <input type="hidden" name="no" value="@p.No">
+   <div class="pr-editor-head">
+    <span><b>ABAP</b> · kendi kodun</span>
+    <span class="pr-save" data-practice-status aria-live="polite">@(submitted ? "Gönderildi: düzenlemek için \"Yeniden dene\"" : pr is null ? "Yapıştırma kapalı" : "Taslak kayıtlı")</span>
+   </div>
+   <div class="pr-editor @(submitted ? "is-locked" : "")">
+    <pre class="pr-gutter" aria-hidden="true" data-practice-gutter>1</pre>
+    <textarea name="code" data-practice-editor data-no="@p.No" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" wrap="off"
+              aria-label="ABAP kodu" placeholder="Kodunu buraya yaz…" @(submitted ? "readonly" : null)>@startCode</textarea>
+   </div>
+   <div class="pr-actions">
+    @if (!submitted) {
+     <button type="submit" title="Gönder (Ctrl+Enter)">Gönder</button>
+     <span class="muted pr-keys"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> gönder · <kbd>Tab</kbd> girinti · yapıştırma kapalı</span>
+    }
+   </div>
+  </form>
+  @if (submitted) {
+   <div class="pr-retry">
+    <form method="post" action="/Pratik/Yeniden">
+     @Html.AntiForgeryToken()<input type="hidden" name="no" value="@p.No">
+     <button type="submit" class="secondary" title="Kodun kalır, düzenleyip yeniden gönderirsin">↺ Yeniden dene</button>
+    </form>
+    <form method="post" action="/Pratik/Yeniden" data-confirm="Yazdığın kod silinip baştan başlanacak. Emin misin?">
+     @Html.AntiForgeryToken()<input type="hidden" name="no" value="@p.No"><input type="hidden" name="clear" value="true">
+     <button type="submit" class="secondary">Sıfırdan başla</button>
+    </form>
+   </div>
+
+   <div class="pr-result" id="sonuc">
+    <h2>Kontrol listesi <span class="muted">@passed/@Model.Checks.Count</span></h2>
+    <ul class="pr-checks">
+     @foreach (var c in Model.Checks) {
+      <li class="@(c.Found ? "ok" : "miss")"><span aria-hidden="true">@(c.Found ? "✓" : "○")</span> @c.Label <span class="sr-only">@(c.Found ? "(bulundu)" : "(bulunamadı)")</span></li>
+     }
+    </ul>
+    <p class="muted pr-note">Bu kontroller sadece kodunda beklenen parçaları arar; kodun çalıştığını garanti etmez. Asıl ölçü örnek çözüm ve problemdeki örnek çıktı.</p>
+
+    <details class="pr-solution" @(status is PracticeStatus.Solved or PracticeStatus.Partial ? "open" : null)>
+     <summary>Örnek çözümü göster</summary>
+     <pre class="doc-code"><code>@p.Solution</code></pre>
+     @if (p.Hint is not null) { <p class="muted">@Inline(p.Hint)</p> }
+    </details>
+
+    @* Sürgü ve sayı kutusu birbirini takip eder (site.js); gönderilen değer sayı kutusununki. *@
+    <form method="post" action="/Pratik/Isaretle" class="pr-mark" data-practice-mark>
+     @Html.AntiForgeryToken()<input type="hidden" name="no" value="@p.No">
+     <label for="prRange">Yüzde kaçını çözdün?</label>
+     <input type="range" id="prRange" min="0" max="100" step="1" value="@(pr!.Percent ?? 50)" data-mark-range>
+     <span class="pr-percent">%<input type="number" name="percent" min="0" max="100" step="1" required value="@(pr.Percent ?? 50)" aria-label="Çözülen yüzde" data-mark-number></span>
+     <button type="submit">Kaydet</button>
+    </form>
+    @if (status == PracticeStatus.Solved && Model.NextProblem is { } after) {
+     <p class="pr-next"><a class="action" href="/Pratik/@after.No"><span>Sonraki: @after.No. @after.Title</span></a></p>
+    }
+    <p class="muted pr-attempts">@pr!.Attempts. gönderim@(pr.SubmittedAt is { } at ? $" · {at.ToLocalTime():dd.MM.yyyy HH:mm}" : "")</p>
+   </div>
+  }
+ </section>
+</div>

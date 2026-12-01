@@ -7,7 +7,7 @@ namespace ABAPKnowledgeBase.Services;
 // Her kategorinin bir Z-kodu var (müşteriye özel işlemler SAP'de Z ile başlar); ayrıca sabit komutlar.
 // "/n" öneki SAP'deki gibi kabul edilir: "/nZALV" = "ZALV". Kod olmayan her şey arama olarak çalışır.
 public static class TCodes {
- public const string Home = "ZNOT", Quiz = "ZQUIZ", NewNote = "ZYENI", Dump = "ST22";
+ public const string Home = "ZNOT", Practice = "ZKOD", NewNote = "ZYENI", Dump = "ST22";
 
  private static readonly Dictionary<string, string> ByCategory = new(StringComparer.OrdinalIgnoreCase) {
   ["ABAP Temelleri"] = "ZTEMEL",
@@ -39,7 +39,7 @@ public static class TCodes {
   if (cmd.Length == 0) return prefixed ? ("/", $"{Home}: Notlarım açıldı.") : null;
   if (cmd.Contains(' ')) return null;
   if (cmd.Equals(Home, StringComparison.OrdinalIgnoreCase)) return ("/", $"{Home}: Notlarım açıldı.");
-  if (cmd.Equals(Quiz, StringComparison.OrdinalIgnoreCase)) return ("/Quiz", $"{Quiz}: Günün quiz'i açıldı.");
+  if (cmd.Equals(Practice, StringComparison.OrdinalIgnoreCase)) return ("/Pratik", $"{Practice}: Kod pratiği açıldı.");
   if (cmd.Equals(NewNote, StringComparison.OrdinalIgnoreCase)) return ("/Notes/Create", $"{NewNote}: Yeni not ekranı açıldı.");
   foreach (var (id, name) in categories) {
    var code = ForCategory(name);

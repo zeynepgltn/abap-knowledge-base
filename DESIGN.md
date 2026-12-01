@@ -20,7 +20,7 @@
 ```
 Fikir:        Bilgi bankası bir SAP oturumu gibi çalışır: işlem koduyla gidilir, sonuç durum çubuğunda okunur.
 Metafor:      SAP GUI'nin komut alanı (OK-code), durum çubuğu ve Z-işlem kodları.
-İmza:         Başlıktaki komut alanı. "/" ile odaklanır, ZALV / ZQUIZ / ZYENI ya da serbest arama kabul eder;
+İmza:         Başlıktaki komut alanı. "/" ile odaklanır, ZALV / ZKOD / ZYENI ya da serbest arama kabul eder;
               Enter'da ekran kısa bir "dynpro değişimi" ile değişir ve durum çubuğu mesajı alttan oturur.
 Duygu:        Tanıdık ve hızlı; kendi sistemim.
 Hareket fiili: "Ekran değişir gibi" kısa, net, aşağıdan yukarı oturan geçişler. Yaylanma yok, süzülme yok.
@@ -69,11 +69,11 @@ Tek köşe kuralı: 6px (alanlar, butonlar, kartlar). Kod ve işlem kodu rozetle
 ### Kompozisyon
 ```
 ANA SAYFA
-┌ ◈ ABAP Bilgi Bankası   [ /  komut veya arama ▮      ]   Notlar  Quiz  [+ Yeni not ↵]  ☾  📌 ┐
+┌ ◈ ABAP Bilgi Bankası   [ /  komut veya arama ▮      ]   Notlar  Kod Pratiği  [+ Yeni not ↵]  ☾  📌 ┐
 │                                                                                            │
 │  Ne açalım?                                   (display, sol hizalı)                        │
 │  [ ZALV, REDUCE, ?= ...                                            ] [Çalıştır ↵]          │
-│  ZQUIZ günün quiz'i · ZYENI yeni not · / her yerden odaklan                                │
+│  ZKOD kod pratiği · ZYENI yeni not · / her yerden odaklan                                │
 │                                                                                            │
 │  Kategoriler                                                   400 not                     │
 │  ZTEMEL   ABAP Temelleri ................................ 34                               │

@@ -77,7 +77,7 @@ public static partial class OneNoteImporter
 
         // Tam aktarım veritabanını SİLİP OneNote'tan yeniden kurar. Notlar artık doğrudan uygulamaya
         // yazıldığı için bu, OneNote'ta olmayan notları kaybettirir; korumalar:
-        var ownNotes = await db.Notes.CountAsync(n => n.Source == null || n.Source.Kind != Source.OneNote);
+        var ownNotes = await db.Notes.CountAsync(n => !n.NoteSources.Any(s => s.Source!.Kind == Source.OneNote));
         if (ownNotes > 0 && !force)
         {
             Console.WriteLine($"Veritabanında OneNote'tan gelmeyen {ownNotes} not var (uygulamada yazılmış). Tam aktarım bunları SİLER.");
@@ -164,8 +164,9 @@ public static partial class OneNoteImporter
     private static async Task AddMissingAsync(NotesDbContext db, List<Planned> planned, string backupDir, string previewPath, bool apply, bool updateChanged)
     {
         var existingCompanies = await db.Companies.ToListAsync();
-        var existing = await db.Notes.AsNoTracking().Include(n => n.Source)
-            .Select(n => new { n.Id, n.Title, n.Body, n.Source, n.UpdatedAt }).ToListAsync();
+        // Eşleştirme notun ilk kaynağına (OneNote defter › bölüm) ve başlığına göre yapılır.
+        var existing = await db.Notes.AsNoTracking()
+            .Select(n => new { n.Id, n.Title, n.Body, Source = n.NoteSources.OrderBy(s => s.Order).Select(s => s.Source).FirstOrDefault(), n.UpdatedAt }).ToListAsync();
         var bySource = existing.GroupBy(n => $"{n.Source}|{n.Title.Trim()}").ToDictionary(g => g.Key, g => g.ToList());
         var known = existing.Select(n => $"{n.Title.Trim()}|{Normalized(n.Body)}").ToHashSet();
 
@@ -177,7 +178,7 @@ public static partial class OneNoteImporter
         foreach (var p in planned)
         {
             var body = Normalized(p.Note.Body);
-            if (bySource.TryGetValue($"{p.Note.SourceText}|{p.Note.Title.Trim()}", out var rows) && rows.Count > 0)
+            if (bySource.TryGetValue($"{NoteLinks.ParseSourceLines(p.Note.SourceText).FirstOrDefault().Text}|{p.Note.Title.Trim()}", out var rows) && rows.Count > 0)
             {
                 // Aynı bölümde aynı başlıkta birden çok sayfa olabilir: önce içeriği aynı olanla eşleştir.
                 var match = rows.FirstOrDefault(r => Normalized(r.Body) == body);
@@ -284,8 +285,7 @@ public static partial class OneNoteImporter
             Body = writer.ToString(),
             Code = null,
             TagsText = page.Section,
-            SourceText = $"OneNote: {page.Notebook} › {section}",
-            SourcePage = page.Order,
+            SourceText = $"OneNote: {page.Notebook} › {section} | {page.Order}",
             CreatedAt = ParseDate(page.Created),
             UpdatedAt = ParseDate(page.Modified),
             Images = images
@@ -454,12 +454,12 @@ public static partial class OneNoteImporter
     {
         Directory.CreateDirectory(dir);
         // Sadece not alanları okunur (resimler yedeğe girmez).
-        var notes = (await db.Notes.AsNoTracking().Include(n => n.Source).Include(n => n.NoteTags).ThenInclude(t => t.Tag)
+        var notes = (await db.Notes.AsNoTracking().Include(n => n.NoteSources).ThenInclude(s => s.Source).Include(n => n.NoteTags).ThenInclude(t => t.Tag)
             .Include(n => n.Category).AsSplitQuery().ToListAsync())
             .Select(n => new
             {
                 n.Title, n.Body, n.Code, Tags = string.Join(", ", n.TagNames), Category = n.Category!.Name,
-                Source = n.Source?.ToString(), n.SourcePage, n.CreatedAt, n.UpdatedAt
+                Sources = n.SourceList.Select(NoteLinks.FormatSource).ToList(), n.CreatedAt, n.UpdatedAt
             }).ToList();
         var path = Path.Combine(dir, $"notlar-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(notes, new JsonSerializerOptions

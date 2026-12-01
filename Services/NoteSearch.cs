@@ -77,7 +77,7 @@ public static partial class NoteSearch {
   return ("Başlık", "", "", body.Length > 150 ? body[..150] + "…" : body);
  }
 
- [GeneratedRegex(@"^\s*(```.*|\[resim:\d+\])\s*$", RegexOptions.Multiline)]
+ [GeneratedRegex(@"^\s*(```.*|\[resim:\d+(?:\s+\d{1,3}\s*%)?\])\s*$", RegexOptions.Multiline)]
  private static partial Regex Markers();
  [GeneratedRegex(@"\s+")]
  private static partial Regex Spaces();

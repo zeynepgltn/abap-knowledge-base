@@ -89,7 +89,7 @@ public static class SqlServerImporter
             ("not", notes.Count, await target.Notes.CountAsync()),
             ("resim", imageCount, await target.NoteImages.CountAsync()),
             ("etiketli", notes.Count(n => NoteLinks.ParseTags(n.TagsText).Count > 0), await target.Notes.CountAsync(n => n.NoteTags.Any())),
-            ("kaynaklı", notes.Count(n => NoteLinks.ParseSource(n.SourceText) is not null), await target.Notes.CountAsync(n => n.SourceId != null)),
+            ("kaynaklı", notes.Count(n => NoteLinks.ParseSourceLines(n.SourceText).Count > 0), await target.Notes.CountAsync(n => n.NoteSources.Any())),
         };
         var sourceBodyLength = notes.Sum(n => (long)n.Body.Length);
         var targetBodyLength = (await target.Notes.Select(n => n.Body).ToListAsync()).Sum(b => (long)b.Length);
@@ -132,12 +132,12 @@ public static class SqlServerImporter
                     Code = r.IsDBNull(3) ? null : r.GetString(3),
                     CategoryId = r.GetInt32(4),
                     CompanyId = r.IsDBNull(5) ? null : r.GetInt32(5),
-                    SourcePage = r.IsDBNull(6) ? null : r.GetInt32(6),
                     CreatedAt = r.GetDateTime(7), UpdatedAt = r.GetDateTime(8), SortOrder = r.GetInt32(9),
                     // Her nota kendiliğinden eklenen "onenote" etiketi taşınmaz: kaynak bilgisinden görülüyor.
                     TagsText = r.IsDBNull(10) ? null : string.Join(", ", NoteLinks.ParseTags(r.GetString(10))
                         .Where(t => !t.Equals("onenote", StringComparison.OrdinalIgnoreCase))),
-                    SourceText = r.IsDBNull(11) ? null : r.GetString(11),
+                    // Eski şemada tek kaynak ve ayrı sayfa sütunu var: "kaynak | sayfa" satırına çevrilir.
+                    SourceText = r.IsDBNull(11) ? null : r.GetString(11) + (r.IsDBNull(6) ? "" : $" | {r.GetInt32(6)}"),
                 });
             return notes;
         }

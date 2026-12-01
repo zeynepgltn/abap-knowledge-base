@@ -10,11 +10,14 @@ public sealed class NotesDbContext(DbContextOptions<NotesDbContext> options):DbC
  public DbSet<Tag> Tags => Set<Tag>();
  public DbSet<NoteTag> NoteTags => Set<NoteTag>();
  public DbSet<Source> Sources => Set<Source>();
+ public DbSet<NoteSource> NoteSources => Set<NoteSource>();
  public DbSet<QuizDay> QuizDays => Set<QuizDay>();
  public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
  public DbSet<NoteReview> NoteReviews => Set<NoteReview>();
  public DbSet<StickyNote> StickyNotes => Set<StickyNote>();
  public DbSet<StickyImage> StickyImages => Set<StickyImage>();
+ public DbSet<NoteTip> NoteTips => Set<NoteTip>();
+ public DbSet<PracticeProgress> PracticeProgress => Set<PracticeProgress>();
  protected override void OnModelCreating(ModelBuilder modelBuilder) {
    // Aramada Türkçe uyumlu, büyük/küçük harf duyarsız "içinde geçiyor mu" (bkz. SqliteSetup.cs).
    modelBuilder.HasDbFunction(typeof(TextMatch).GetMethod(nameof(TextMatch.Contains))!).HasName("tr_contains");
@@ -36,9 +39,11 @@ public sealed class NotesDbContext(DbContextOptions<NotesDbContext> options):DbC
    modelBuilder.Entity<NoteTag>().HasKey(x=>new{x.NoteId,x.TagId});
    modelBuilder.Entity<NoteTag>().HasOne(x=>x.Note).WithMany(x=>x.NoteTags).HasForeignKey(x=>x.NoteId).OnDelete(DeleteBehavior.Cascade);
    modelBuilder.Entity<NoteTag>().HasOne(x=>x.Tag).WithMany(x=>x.NoteTags).HasForeignKey(x=>x.TagId).OnDelete(DeleteBehavior.Cascade);
-   // Kaynak: aynı defter/bölüm veya dosya bir kez tutulur; kaynağı silinen notun kaynak bilgisi boşalır.
+   // Kaynak: aynı defter/bölüm veya dosya bir kez tutulur. Not ya da kaynak silinince aradaki bağlantı da silinir.
    modelBuilder.Entity<Source>().HasIndex(x=>new{x.Kind,x.Name,x.Section}).IsUnique();
-   modelBuilder.Entity<Note>().HasOne(x=>x.Source).WithMany(x=>x.Notes).HasForeignKey(x=>x.SourceId).OnDelete(DeleteBehavior.SetNull);
+   modelBuilder.Entity<NoteSource>().HasOne(x=>x.Note).WithMany(x=>x.NoteSources).HasForeignKey(x=>x.NoteId).OnDelete(DeleteBehavior.Cascade);
+   modelBuilder.Entity<NoteSource>().HasOne(x=>x.Source).WithMany(x=>x.NoteSources).HasForeignKey(x=>x.SourceId).OnDelete(DeleteBehavior.Cascade);
+   modelBuilder.Entity<NoteSource>().HasIndex(x=>new{x.NoteId,x.Order});
    // Quiz: her gün için tek quiz; soru silinen nottan bağımsız kalır; tekrar durumu notla birlikte silinir.
    modelBuilder.Entity<QuizDay>().HasIndex(x=>new{x.Date,x.Round}).IsUnique();
    modelBuilder.Entity<QuizQuestion>().HasOne(x=>x.QuizDay).WithMany(x=>x.Questions).HasForeignKey(x=>x.QuizDayId).OnDelete(DeleteBehavior.Cascade);
@@ -46,6 +51,9 @@ public sealed class NotesDbContext(DbContextOptions<NotesDbContext> options):DbC
    modelBuilder.Entity<QuizQuestion>().HasIndex(x=>new{x.QuizDayId,x.Order}).IsUnique();
    modelBuilder.Entity<NoteReview>().HasOne(x=>x.Note).WithOne().HasForeignKey<NoteReview>(x=>x.NoteId).OnDelete(DeleteBehavior.Cascade);
    modelBuilder.Entity<NoteReview>().HasIndex(x=>x.DueDate);
+   // Nota özel ipuçları: not silinince silinir.
+   modelBuilder.Entity<NoteTip>().HasOne(x=>x.Note).WithMany().HasForeignKey(x=>x.NoteId).OnDelete(DeleteBehavior.Cascade);
+   modelBuilder.Entity<NoteTip>().HasIndex(x=>new{x.NoteId,x.SortOrder});
    modelBuilder.Entity<StickyNote>().HasIndex(x=>new{x.Done,x.SortOrder});
    modelBuilder.Entity<StickyImage>().HasOne(x=>x.StickyNote).WithMany(x=>x.Images).HasForeignKey(x=>x.StickyNoteId).OnDelete(DeleteBehavior.Cascade);
  }

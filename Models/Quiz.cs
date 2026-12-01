@@ -6,6 +6,7 @@ namespace ABAPKnowledgeBase.Models;
 // Günlük quiz: her gün 8 soru (5 mantık + 3 kod; 2 kolay + 5 orta + 1 zor). İstenirse aynı gün yeni turlar oluşturulur.
 // Sorular veritabanında tutulur: gün içinde aynı quiz açılır, yedekle diğer bilgisayara da geçer.
 // Soruları kim üretirse üretsin (şimdi kural tabanlı C#, ileride Python/ML) bu tablolara yazar.
+// Not: Quiz sayfası kaldırıldı (yerine Kod Pratiği, /Pratik). Tablolar eski quiz verisi kaybolmasın diye duruyor.
 public class QuizDay {
  public int Id {get;set;}
  public DateOnly Date {get;set;}

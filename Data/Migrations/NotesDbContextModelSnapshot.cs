@@ -76,12 +76,6 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int?>("SourceId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int?>("SourcePage")
-                        .HasColumnType("INTEGER");
-
                     b.Property<int?>("SubcategoryId")
                         .HasColumnType("INTEGER");
 
@@ -96,8 +90,6 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyId");
-
-                    b.HasIndex("SourceId");
 
                     b.HasIndex("SubcategoryId");
 
@@ -167,6 +159,33 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.ToTable("NoteReviews");
                 });
 
+            modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("NoteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Page")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SourceId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("NoteId", "Order");
+
+                    b.ToTable("NoteSources");
+                });
+
             modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteTag", b =>
                 {
                     b.Property<int>("NoteId")
@@ -180,6 +199,65 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.HasIndex("TagId");
 
                     b.ToTable("NoteTags");
+                });
+
+            modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteTip", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NoteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NoteId", "SortOrder");
+
+                    b.ToTable("NoteTips");
+                });
+
+            modelBuilder.Entity("ABAPKnowledgeBase.Models.PracticeProgress", b =>
+                {
+                    b.Property<int>("ProblemNo")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Percent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SolvedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ProblemNo");
+
+                    b.ToTable("PracticeProgress");
                 });
 
             modelBuilder.Entity("ABAPKnowledgeBase.Models.QuizDay", b =>
@@ -427,11 +505,6 @@ namespace ABAPKnowledgeBase.Data.Migrations
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("ABAPKnowledgeBase.Models.Source", "Source")
-                        .WithMany("Notes")
-                        .HasForeignKey("SourceId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("ABAPKnowledgeBase.Models.Subcategory", "Subcategory")
                         .WithMany("Notes")
                         .HasForeignKey("SubcategoryId")
@@ -440,8 +513,6 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("Company");
-
-                    b.Navigation("Source");
 
                     b.Navigation("Subcategory");
                 });
@@ -468,6 +539,25 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.Navigation("Note");
                 });
 
+            modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteSource", b =>
+                {
+                    b.HasOne("ABAPKnowledgeBase.Models.Note", "Note")
+                        .WithMany("NoteSources")
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ABAPKnowledgeBase.Models.Source", "Source")
+                        .WithMany("NoteSources")
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Note");
+
+                    b.Navigation("Source");
+                });
+
             modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteTag", b =>
                 {
                     b.HasOne("ABAPKnowledgeBase.Models.Note", "Note")
@@ -485,6 +575,17 @@ namespace ABAPKnowledgeBase.Data.Migrations
                     b.Navigation("Note");
 
                     b.Navigation("Tag");
+                });
+
+            modelBuilder.Entity("ABAPKnowledgeBase.Models.NoteTip", b =>
+                {
+                    b.HasOne("ABAPKnowledgeBase.Models.Note", "Note")
+                        .WithMany()
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Note");
                 });
 
             modelBuilder.Entity("ABAPKnowledgeBase.Models.QuizQuestion", b =>
@@ -543,6 +644,8 @@ namespace ABAPKnowledgeBase.Data.Migrations
                 {
                     b.Navigation("Images");
 
+                    b.Navigation("NoteSources");
+
                     b.Navigation("NoteTags");
                 });
 
@@ -553,7 +656,7 @@ namespace ABAPKnowledgeBase.Data.Migrations
 
             modelBuilder.Entity("ABAPKnowledgeBase.Models.Source", b =>
                 {
-                    b.Navigation("Notes");
+                    b.Navigation("NoteSources");
                 });
 
             modelBuilder.Entity("ABAPKnowledgeBase.Models.StickyNote", b =>

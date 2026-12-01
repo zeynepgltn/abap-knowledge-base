@@ -53,6 +53,40 @@ public sealed class NoteLinks {
   return sources[Key(parsed)] = parsed;
  }
 
+ // Kaynak kutusu: her satır bir kaynak. Satır sonundaki "| 42" (veya "| s. 42", "| sayfa 42") sayfa numarasıdır.
+ // Boş satırlar atılır; en fazla 20 kaynak.
+ public static List<(string Text, int? Page)> ParseSourceLines(string? text) {
+  var result = new List<(string, int?)>();
+  foreach (var raw in (text ?? "").Split('\n')) {
+   var line = raw.Trim();
+   if (line.Length == 0) continue;
+   int? page = null;
+   var m = PageSuffix.Match(line);
+   if (m.Success && int.TryParse(m.Groups[2].Value, out var p)) { page = p; line = m.Groups[1].Value.Trim(); }
+   if (line.Length == 0) continue;
+   result.Add((line, page));
+   if (result.Count == 20) break;
+  }
+  return result;
+ }
+ private static readonly System.Text.RegularExpressions.Regex PageSuffix =
+  new(@"^(.*?)\s*\|\s*(?:s\.|sayfa|syf\.?|p\.)?\s*(\d{1,6})\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+ // Bir kaynağın kutudaki satırı: "dosya.pdf | 42".
+ public static string FormatSource(NoteSource s) => s.Page is { } p ? $"{s.Source} | {p}" : $"{s.Source}";
+
+ // Notun kaynaklarını kutudaki satırlarla değiştirir. Var olan bağlantılar sırayla yeniden kullanılır, fazlası silinir.
+ public void SetSources(Note note, string? text) {
+  var wanted = ParseSourceLines(text).Select(l => (Source: SourceFor(l.Text), l.Page)).Where(l => l.Source is not null).ToList();
+  var current = note.NoteSources.OrderBy(s => s.Order).ToList();
+  for (var i = 0; i < wanted.Count; i++) {
+   var link = i < current.Count ? current[i] : null;
+   if (link is null) note.NoteSources.Add(link = new NoteSource { Note = note });
+   link.Source = wanted[i].Source; link.Page = wanted[i].Page; link.Order = i + 1;
+  }
+  foreach (var extra in current.Skip(wanted.Count)) note.NoteSources.Remove(extra);
+ }
+
  // Notun etiketlerini metindekilerle değiştirir; kaldırılan bağlantılar silinir, yeni etiketler eklenir.
  public void SetTags(Note note, string? text) {
   var wanted = ParseTags(text);
@@ -66,19 +100,18 @@ public sealed class NoteLinks {
 
  public void Apply(Note note, string? tagsText, string? sourceText) {
   SetTags(note, tagsText);
-  note.Source = SourceFor(sourceText);
-  if (note.Source is null) note.SourceId = null;
+  SetSources(note, sourceText);
  }
 
- // Düzenleme formu için notun etiket/kaynak metnini doldurur (NoteTags.Tag ve Source yüklü olmalı).
+ // Düzenleme formu için notun etiket/kaynak metnini doldurur (NoteTags.Tag ve NoteSources.Source yüklü olmalı).
  public static void FillText(Note note) {
   note.TagsText = string.Join(", ", note.TagNames);
-  note.SourceText = note.Source?.ToString();
+  note.SourceText = string.Join("\n", note.SourceList.Select(FormatSource));
  }
 
  // Hiçbir notta kullanılmayan etiket ve kaynakları temizler.
  public static async Task RemoveOrphansAsync(NotesDbContext db) {
   await db.Tags.Where(t => !t.NoteTags.Any()).ExecuteDeleteAsync();
-  await db.Sources.Where(s => !s.Notes.Any()).ExecuteDeleteAsync();
+  await db.Sources.Where(s => !s.NoteSources.Any()).ExecuteDeleteAsync();
  }
 }

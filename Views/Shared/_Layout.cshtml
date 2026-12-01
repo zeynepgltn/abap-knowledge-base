@@ -3,12 +3,12 @@
 @{
     // Her görünüm kendi başlığını, açıklamasını ve işlem kodunu ViewData ile verir (bkz. DESIGN.md).
     var title = ViewData["Title"] as string;
-    var description = ViewData["Description"] as string ?? "Kişisel ABAP bilgi bankası: kategorilere ayrılmış notlar, kod örnekleri ve notlardan üretilen günlük quiz.";
+    var description = ViewData["Description"] as string ?? "Kişisel ABAP bilgi bankası: kategorilere ayrılmış notlar, kod örnekleri ve ABAP kod pratiği.";
     var tcode = ViewData["TCode"] as string ?? TCodes.Home;
     var categories = await Session.CategoriesAsync();
     var path = Context.Request.Path.Value ?? "/";
-    var onQuiz = path.StartsWith("/Quiz", StringComparison.OrdinalIgnoreCase);
-    var onNotes = !onQuiz && (path == "/" || path.StartsWith("/Notes", StringComparison.OrdinalIgnoreCase));
+    var onPractice = path.StartsWith("/Pratik", StringComparison.OrdinalIgnoreCase);
+    var onNotes = !onPractice && (path == "/" || path.StartsWith("/Notes", StringComparison.OrdinalIgnoreCase));
     var isHome = ViewData["Home"] is true;
     // Durum çubuğu mesajı: yönlendirmeden gelen (TempData) ya da sayfanın kendi verdiği (ViewData, ör. hata sayfası).
     var flash = TempData["Flash"] as string ?? ViewData["StatusMessage"] as string;
@@ -46,13 +46,13 @@
         </form>
         <datalist id="tcodes">
             <option value="@TCodes.Home">Notlarım</option>
-            <option value="@TCodes.Quiz">Günün Quiz'i</option>
+            <option value="@TCodes.Practice">Kod Pratiği</option>
             <option value="@TCodes.NewNote">Yeni not</option>
             @foreach (var c in categories) { <option value="@c.Code">@c.Name</option> }
         </datalist>
         <nav class="menu" aria-label="Ana menü">
             <a class="menu-link" href="/" aria-current="@(onNotes ? "page" : null)">Notlar</a>
-            <a class="menu-link" asp-controller="Quiz" asp-action="Index" aria-current="@(onQuiz ? "page" : null)">Quiz</a>
+            <a class="menu-link" href="/Pratik" aria-current="@(onPractice ? "page" : null)">Kod Pratiği</a>
             @* Bir kategori/firma listesindeyken yeni not sağ panelde, o kategori seçili açılır; başka yerde ayrı form sayfası. *@
             @if (ViewBag.SelectedCategory is int navCategory) { <a class="action action-new" asp-controller="Notes" asp-action="Index" asp-route-category="@navCategory" asp-route-company="@(ViewBag.SelectedCompany as int?)" asp-route-create="true"><span>Yeni not</span></a> } else { <a class="action action-new" asp-controller="Notes" asp-action="Create"><span>Yeni not</span></a> }
             <button type="button" class="icon-btn theme-toggle" id="themeToggle" aria-label="Temayı değiştir" title="Temayı değiştir">☾</button>

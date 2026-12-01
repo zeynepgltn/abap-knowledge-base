@@ -116,8 +116,9 @@ else
         </div>
     }
     <a class="back-link" asp-action="Index"><span aria-hidden="true">←</span> Tüm kategoriler</a>
-    @* Üç kolon: soldan sağa kategoriler, sayfalar, not. *@
-    <div class="reading-layout">
+    @* Üç kolon: soldan sağa kategoriler, sayfalar, not; bir not açıkken sağda o notun ipuçları (_Tips). *@
+    bool showTips = selectedNote is not null && !creating;
+    <div class="reading-layout @(showTips ? "has-tips" : "")">
         <aside class="note-sidebar category-sidebar" aria-label="Kategoriler">
            <div class="sidebar-top"><h2>Kategoriler</h2><span>@totalNotes not</span></div>
            <nav class="note-list">
@@ -233,7 +234,7 @@ else
           }
           else if (selectedNote is not null)
           {
-              <div class="doc-top"><span class="doc-kicker">@selectedNote.Category?.Name@if (selectedNote.Subcategory is not null) { <text> › @selectedNote.Subcategory.Name</text> }@if (selectedNote.Company is not null) { <text> › @selectedNote.Company.Name</text> }</span><span class="doc-tools"><button type="button" class="hl-tool" data-hl-tool disabled title="Metni seç, sonra bas (kısayol: H)"><span aria-hidden="true">✎</span> Vurgula</button><a asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@selectedCompany" asp-route-note="@selectedNote.Id" asp-route-edit="true">Düzenle</a><partial name="_DeleteForm" model="selectedNote" /></span></div>
+              <div class="doc-top"><span class="doc-kicker">@selectedNote.Category?.Name@if (selectedNote.Subcategory is not null) { <text> › @selectedNote.Subcategory.Name</text> }@if (selectedNote.Company is not null) { <text> › @selectedNote.Company.Name</text> }</span><span class="doc-tools"><a asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@selectedCompany" asp-route-note="@selectedNote.Id" asp-route-edit="true" data-edit-link title="Düzenle (Ctrl+D)">Düzenle</a><partial name="_DeleteForm" model="selectedNote" /></span></div>
               <h2 class="doc-title">@selectedNote.Title</h2>
               <div class="doc-date">Son düzenleme: @selectedNote.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</div>
               @* Fosforlu kalem alanı: not metni, kod bölümleri ve ABAP kod örneği (data-seg="-1"). Seçim yapılınca başlıktaki "Vurgula" açılır. *@
@@ -245,9 +246,10 @@ else
               }
               </div>
               @if (selectedNote.TagNames.Any()) { <div class="doc-source">Etiketler: @string.Join(", ", selectedNote.TagNames)</div> }
-              @if (selectedNote.Source is not null) { <div class="doc-source"><partial name="_Source" model="selectedNote" /></div> }
+              @if (selectedNote.NoteSources.Count > 0) { <div class="doc-source"><partial name="_Source" model="selectedNote" /></div> }
           }
           else { <div class="reading-empty">@(searching ? "Sonuç bulunamadı. Daha kısa ya da farklı bir ifade dene." : pickCompany ? "Bir firma seç; sayfaları ortada listelenir." : companyName is not null ? "Bu firmada henüz sayfa yok. \"+ Yeni Not\" ile ekleyebilirsin." : "Bu kategori için henüz bir not bulunmuyor.")</div> }
         </article>
+        @if (showTips) { <partial name="_Tips" model="selectedNote" /> }
     </div>
 }

@@ -1,7 +1,12 @@
 @model ABAPKnowledgeBase.Models.Note
-@* Notun kaynağı: web adresiyse yeni sekmede açılan link, değilse düz metin. *@
-@if (Model.Source is { } source) {
- <span>Kaynak: </span>
- @if (source.Url is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer" title="@url">🔗 @source.LinkText</a> } else { <span>@source</span> }
- @if (Model.SourcePage.HasValue) { <span> · Sayfa @Model.SourcePage</span> }
+@* Notun kaynakları alt alta: web adresiyse yeni sekmede açılan link, değilse düz metin; varsa sayfa numarası. *@
+@{ var list = Model.SourceList; }
+@if (list.Count > 0) {
+ <span class="source-label">@(list.Count > 1 ? "Kaynaklar:" : "Kaynak:")</span>
+ <ul class="source-list">
+ @foreach (var item in list) {
+  var source = item.Source!;
+  <li>@if (source.Url is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer" title="@url">🔗 @source.LinkText</a> } else { <span>@source</span> }@if (item.Page.HasValue) { <span> · Sayfa @item.Page</span> }</li>
+ }
+ </ul>
 }

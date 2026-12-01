@@ -1,0 +1,71 @@
+@model ABAPKnowledgeBase.Controllers.PracticeListPage
+@using ABAPKnowledgeBase.Services
+@using ABAPKnowledgeBase.Models
+@{
+ ViewData["Title"] = "Kod Pratiği";
+ ViewData["TCode"] = TCodes.Practice;
+ ViewData["Description"] = $"ABAP kod pratiği: kolaydan zora {PracticeBank.All.Length} problem. Kodu kendin yaz, gönder, örnek çözümle karşılaştır.";
+ var all = PracticeBank.All;
+ var solved = all.Count(p => Model.StatusOf(p.No) == PracticeStatus.Solved);
+ var level = Model.Level;
+ var rows = all.Where(p => level switch {
+  null or "" => true,
+  "cozulmemis" => Model.StatusOf(p.No) != PracticeStatus.Solved,
+  _ => p.Level.Equals(level, StringComparison.OrdinalIgnoreCase),
+ }).ToList();
+ string LevelCls(string l) => l == PracticeBank.Easy ? "easy" : l == PracticeBank.Hard ? "hard" : "medium";
+ var filters = new (string? Key, string Label)[] { (null, "Tümü"), (PracticeBank.Easy, "Kolay"), (PracticeBank.Medium, "Orta"), (PracticeBank.Hard, "Zor"), ("cozulmemis", "Çözülmemiş") };
+}
+<div class="row-between pr-head">
+ <div>
+  <div class="screen-title"><span class="tcode">@TCodes.Practice</span><h1>Kod Pratiği</h1></div>
+  <p class="muted">ABAP problemleri kolaydan zora. Yapay zekâ yok, yapıştırma yok: kodu kendin yaz, gönder, örnek çözümle karşılaştır.</p>
+ </div>
+ @if (Model.Next is { } next) {
+  <a class="action" href="/Pratik/@next.No"><span>@(solved == 0 && Model.StatusOf(next.No) < 0 ? "Başla" : "Devam et"): @next.No. @next.Title</span></a>
+ } else {
+  <span class="pr-all-done">Hepsi çözüldü 🎉</span>
+ }
+</div>
+
+<div class="pr-progress" aria-label="İlerleme">
+ <div class="pr-progress-main">
+  <b>@solved<span>/@all.Length</span></b><span class="muted">tam çözüldü@(Model.Percent.Count > 0 ? $" · puanladıklarının ortalaması %{Math.Round(Model.Percent.Values.Average())}" : "")</span>
+  <div class="pr-bar" role="progressbar" aria-valuemin="0" aria-valuemax="@all.Length" aria-valuenow="@solved"><i style="width:@(all.Length == 0 ? 0 : solved * 100 / all.Length)%"></i></div>
+ </div>
+ @foreach (var l in PracticeBank.Levels) {
+  var inLevel = all.Where(p => p.Level == l).ToList();
+  var done = inLevel.Count(p => Model.StatusOf(p.No) == PracticeStatus.Solved);
+  <div class="pr-progress-level level-@LevelCls(l)"><b>@done/@inLevel.Count</b><span>@l</span></div>
+ }
+</div>
+
+<nav class="pr-filters" aria-label="Filtre">
+ @foreach (var (key, label) in filters) {
+  <a href="@(key is null ? "/Pratik" : $"/Pratik?level={key}")" aria-current="@(level == key || (key is null && string.IsNullOrEmpty(level)) ? "page" : null)">@label</a>
+ }
+</nav>
+
+@if (rows.Count == 0) {
+ <p class="reading-empty">Bu filtrede problem kalmadı.</p>
+}
+<ol class="pr-list">
+ @foreach (var p in rows) {
+  var st = Model.StatusOf(p.No);
+  var (stCls, stText) = st switch {
+   PracticeStatus.Solved => ("solved", "✓ %100"),
+   PracticeStatus.Partial => ("partial", $"%{Model.Percent.GetValueOrDefault(p.No)} çözüldü"),
+   PracticeStatus.Submitted => ("submitted", "● Gönderildi"),
+   PracticeStatus.Draft => ("draft", "✎ Taslak"),
+   _ => ("", ""),
+  };
+  <li>
+   <a class="pr-row @(st == PracticeStatus.Solved ? "is-solved" : "")" href="/Pratik/@p.No">
+    <span class="pr-no">@p.No</span>
+    <span class="pr-title"><b>@p.Title</b><small>@p.Topic</small></span>
+    <span class="pr-level level-@LevelCls(p.Level)">@p.Level</span>
+    <span class="pr-status @stCls">@stText</span>
+   </a>
+  </li>
+ }
+</ol>

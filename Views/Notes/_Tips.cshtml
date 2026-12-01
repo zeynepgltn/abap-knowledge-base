@@ -1,0 +1,27 @@
+@model Note
+@inject ABAPKnowledgeBase.Data.NotesDbContext Db
+@* Nota özel ipuçları: okuma/düzenleme ekranında notun sağında. Kartlar yazdıkça kaydedilir (site.js → /Notes/TipAdd, TipUpdate, TipDelete);
+   boş bırakılan kart odaktan çıkınca silinir. Notun kendisine dokunmaz. *@
+@{ var tips = Db.NoteTips.Where(t => t.NoteId == Model.Id).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToList(); }
+<aside class="note-tips" aria-label="İpuçları" data-tips="@Model.Id">
+ <div class="note-tips-head">
+  <b>İpuçları</b><span class="note-tips-count" data-tips-count>@tips.Count</span>
+  <button type="button" class="note-tips-add" data-tip-add title="Yeni ipucu" aria-label="Yeni ipucu">+</button>
+ </div>
+ <div class="note-tips-list" data-tips-list>
+  @foreach (var tip in tips)
+  {
+   <div class="tip-card" data-tip-id="@tip.Id">
+    <textarea rows="2" maxlength="2000" aria-label="İpucu" placeholder="Püf noktası…">@tip.Text</textarea>
+    <div class="tip-foot"><span class="tip-status" data-tip-status></span><button type="button" class="tip-delete" data-tip-delete title="İpucunu sil" aria-label="İpucunu sil">×</button></div>
+   </div>
+  }
+ </div>
+ <p class="muted note-tips-empty" data-tips-empty hidden="@(tips.Count > 0)">Bu nota özel püf noktalarını "+" ile ekle.</p>
+ <template data-tip-template>
+  <div class="tip-card">
+   <textarea rows="2" maxlength="2000" aria-label="İpucu" placeholder="Püf noktası…"></textarea>
+   <div class="tip-foot"><span class="tip-status" data-tip-status></span><button type="button" class="tip-delete" data-tip-delete title="İpucunu sil" aria-label="İpucunu sil">×</button></div>
+  </div>
+ </template>
+</aside>

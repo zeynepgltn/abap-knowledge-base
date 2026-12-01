@@ -18,7 +18,6 @@ builder.Services.AddDbContext<NotesDbContext>((sp, options) => options
 builder.Services.AddHostedService<BackupScheduler>();
 // Kapanışta (Ctrl+C) son yedeğin bitmesine zaman tanı.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromMinutes(2));
-builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<SessionInfo>();
 var app = builder.Build();
 

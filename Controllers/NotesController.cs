@@ -57,7 +57,7 @@ public class NotesController(NotesDbContext db) : Controller {
   ViewBag.SelectedCompany = company;
   ViewBag.CompanyName = company is null ? null : (ViewBag.Companies as List<CategoryOverview>)!.FirstOrDefault(c => c.Id == company)?.Name;
   if (company.HasValue && ViewBag.CompanyName is null) return NotFound();
-  var notes = db.Notes.Include(n => n.Category).Include(n => n.Company).Include(n => n.Source).Include(n => n.Subcategory)
+  var notes = db.Notes.Include(n => n.Category).Include(n => n.Company).Include(n => n.NoteSources).ThenInclude(s => s.Source).Include(n => n.Subcategory)
    .Include(n => n.NoteTags).ThenInclude(t => t.Tag).AsSplitQuery().AsQueryable();
   if (company.HasValue) notes = notes.Where(n => n.CompanyId == company.Value);
   if (!string.IsNullOrWhiteSpace(q)) return View(await Search(notes, q, category, tag));
@@ -107,7 +107,7 @@ public class NotesController(NotesDbContext db) : Controller {
   return hits.Take(200).Select(h => h.Note).ToList();
  }
  public async Task<IActionResult> Details(int id) {
-  var note=await db.Notes.Include(n=>n.Category).Include(n=>n.Subcategory).Include(n=>n.Company).Include(n=>n.Source).Include(n=>n.NoteTags).ThenInclude(t=>t.Tag).FirstOrDefaultAsync(n=>n.Id==id);
+  var note=await db.Notes.Include(n=>n.Category).Include(n=>n.Subcategory).Include(n=>n.Company).Include(n=>n.NoteSources).ThenInclude(s=>s.Source).Include(n=>n.NoteTags).ThenInclude(t=>t.Tag).FirstOrDefaultAsync(n=>n.Id==id);
   return note is null?NotFound():View(note);
  }
  // Not gövdesindeki "[resim:N]" satırlarının gösterdiği resim.
@@ -125,7 +125,7 @@ public class NotesController(NotesDbContext db) : Controller {
  // Sadece formdaki alanlar bağlanır: Id, CreatedAt gibi alanlar dışarıdan gönderilse bile yok sayılır.
  // inline=true: form okuma ekranının sağ panelinden geldi; kayıttan sonra yeni not kendi listesinde seçili açılır.
  public async Task<IActionResult> Create([Bind(nameof(Note.Title), nameof(Note.Body), nameof(Note.Code), nameof(Note.TagsText),
-   nameof(Note.CategoryId), nameof(Note.SubcategoryId), nameof(Note.CompanyId), nameof(Note.SourceText), nameof(Note.SourcePage))] Note note,
+   nameof(Note.CategoryId), nameof(Note.SubcategoryId), nameof(Note.CompanyId), nameof(Note.SourceText))] Note note,
    List<IFormFile>? newImages, bool inline=false, string? returnQ=null) {
   if (!await db.Categories.AnyAsync(c=>c.Id==note.CategoryId)) ModelState.AddModelError(nameof(note.CategoryId),"Kategori seçmelisin");
   await CheckCompany(note);
@@ -188,7 +188,7 @@ public class NotesController(NotesDbContext db) : Controller {
   var note=await LoadForEdit(id); if(note is null)return NotFound();
   NoteLinks.FillText(note); await LoadCategories(); return View(note);
  }
- private Task<Note?> LoadForEdit(int id) => db.Notes.Include(n=>n.Source).Include(n=>n.NoteTags).ThenInclude(t=>t.Tag).FirstOrDefaultAsync(n=>n.Id==id);
+ private Task<Note?> LoadForEdit(int id) => db.Notes.Include(n=>n.NoteSources).ThenInclude(s=>s.Source).Include(n=>n.NoteTags).ThenInclude(t=>t.Tag).AsSplitQuery().FirstOrDefaultAsync(n=>n.Id==id);
  [HttpPost][ValidateAntiForgeryToken][RequestSizeLimit(MaxUploadBytes)][RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
  // inline=true: form okuma ekranının sağ panelinden geldi; kayıttan sonra aynı listeye ve nota dönülür.
  // newImages: eklenen resimler, deleteImages: silinmesi işaretlenen resimlerin sıra numaraları.
@@ -209,7 +209,7 @@ public class NotesController(NotesDbContext db) : Controller {
   // Başka kategoriye taşınan not, yeni kategorisinin sonuna eklenir.
   if(note.CategoryId!=input.CategoryId)note.SortOrder=await NextSortOrder(input.CategoryId);
   note.Title=input.Title;note.Body=input.Body;note.Code=input.Code;note.CategoryId=input.CategoryId;note.SubcategoryId=input.SubcategoryId;note.CompanyId=input.CompanyId;
-  note.SourcePage=input.SourcePage;note.UpdatedAt=DateTime.UtcNow;
+  note.UpdatedAt=DateTime.UtcNow;
   // Silinen resimlerin satırları metinden de çıkarılır. Yeni resimler en büyük sıranın devamına eklenir
   // (silinen sıra numarası tekrar kullanılmaz; tarayıcı önbelleği eski resmi göstermesin).
   var removed = deleteImages?.Distinct().ToArray() ?? [];
@@ -218,7 +218,7 @@ public class NotesController(NotesDbContext db) : Controller {
   if (removed.Length > 0) {
    await db.NoteImages.Where(i => i.NoteId == id && removed.Contains(i.Order)).ExecuteDeleteAsync();
    foreach (var order in removed)
-    note.Body = System.Text.RegularExpressions.Regex.Replace(note.Body, $@"^[ \t]*\[resim:{order}\][ \t]*\r?\n?", "", System.Text.RegularExpressions.RegexOptions.Multiline);
+    note.Body = System.Text.RegularExpressions.Regex.Replace(note.Body, $@"^[ \t]*\[resim:{order}(?:\s+\d{{1,3}}\s*%)?\][ \t]*\r?\n?", "", System.Text.RegularExpressions.RegexOptions.Multiline);
   }
   var maxOrder = await db.NoteImages.Where(i => i.NoteId == id).MaxAsync(i => (int?)i.Order) ?? 0;
   if (removed.Length > 0) maxOrder = Math.Max(maxOrder, removed.Max());
@@ -327,7 +327,7 @@ public class NotesController(NotesDbContext db) : Controller {
  // Segment/Start/End: metin parçasının sırası ve işaretsiz metindeki konumlar (_NoteBody data-seg / data-o).
  // Stamp: sayfadaki notun UpdatedAt'i; not bu arada başka yerde değiştiyse 409 döner, eski görünüm üzerine yazılmaz.
  // Stamp metin olarak gelir: tick sayısı JavaScript'in tam sayı sınırını (2^53) aşar, sayı olsa yuvarlanırdı.
- public sealed record MarkRequest(int Id, int Segment, int Start, int End, bool On, string? Stamp);
+ public sealed record MarkRequest(int Id, int Segment, int Start, int End, bool On, string? Stamp, string? Color = null);
  [HttpPost][ValidateAntiForgeryToken]
  public async Task<IActionResult> Mark([FromBody] MarkRequest r) {
   var note = await db.Notes.FirstOrDefaultAsync(n => n.Id == r.Id);
@@ -335,12 +335,55 @@ public class NotesController(NotesDbContext db) : Controller {
   if (note.UpdatedAt.Ticks.ToString() != r.Stamp) return Conflict();
   // Segment -1: notun ayrı "ABAP kodu" alanı; diğerleri gövdedeki metin/kod parçaları.
   if (r.Segment == -1) {
-   if (NoteBody.SetMarkText(note.Code, r.Start, r.End, r.On) is not { } code) return BadRequest();
+   if (NoteBody.SetMarkText(note.Code, r.Start, r.End, r.On, NoteBody.ColorOf(r.Color)) is not { } code) return BadRequest();
    note.Code = code;
   } else {
-   if (NoteBody.SetMark(note.Body, r.Segment, r.Start, r.End, r.On) is not { } body) return BadRequest();
+   if (NoteBody.SetMark(note.Body, r.Segment, r.Start, r.End, r.On, NoteBody.ColorOf(r.Color)) is not { } body) return BadRequest();
    note.Body = body;
   }
+  note.UpdatedAt = DateTime.UtcNow;
+  await db.SaveChangesAsync();
+  return Json(new { stamp = note.UpdatedAt.Ticks.ToString() });
+ }
+ // Okuma ekranında resmin boyutu: Width = metin alanına göre yüzde (10-100; null/100 = resmin kendi boyu).
+ // ---------- İpuçları ----------
+ // Nota özel ipuçları (okuma/düzenleme ekranında notun sağındaki sütun, _Tips + site.js). Yazdıkça kaydedilir;
+ // notun kendisine (UpdatedAt, vurgu damgası) dokunmaz.
+ private const int MaxTipText = 2000;
+ public sealed record TipRequest(int Id, int NoteId, string? Text);
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> TipAdd([FromBody] TipRequest r) {
+  if (!await db.Notes.AnyAsync(n => n.Id == r.NoteId)) return NotFound();
+  var last = await db.NoteTips.Where(t => t.NoteId == r.NoteId).MaxAsync(t => (int?)t.SortOrder) ?? 0;
+  var tip = new NoteTip { NoteId = r.NoteId, Text = ClipTip(r.Text), SortOrder = last + 1 };
+  db.NoteTips.Add(tip);
+  await db.SaveChangesAsync();
+  return Json(new { id = tip.Id });
+ }
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> TipUpdate([FromBody] TipRequest r) {
+  var tip = await db.NoteTips.FindAsync(r.Id);
+  if (tip is null) return NotFound();
+  tip.Text = ClipTip(r.Text);
+  await db.SaveChangesAsync();
+  return NoContent();
+ }
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> TipDelete([FromBody] TipRequest r) {
+  await db.NoteTips.Where(t => t.Id == r.Id).ExecuteDeleteAsync();
+  return NoContent();
+ }
+ private static string ClipTip(string? text) { var t = (text ?? "").Replace("\r\n", "\n").TrimEnd(); return t.Length > MaxTipText ? t[..MaxTipText] : t; }
+
+ // Stamp: Mark'taki gibi; not bu arada değiştiyse 409 döner.
+ public sealed record ImageSizeRequest(int Id, int Order, int? Width, string? Stamp);
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> ImageSize([FromBody] ImageSizeRequest r) {
+  var note = await db.Notes.FirstOrDefaultAsync(n => n.Id == r.Id);
+  if (note is null) return NotFound();
+  if (note.UpdatedAt.Ticks.ToString() != r.Stamp) return Conflict();
+  if (NoteBody.SetImageWidth(note.Body, r.Order, r.Width) is not { } body) return BadRequest();
+  note.Body = body;
   note.UpdatedAt = DateTime.UtcNow;
   await db.SaveChangesAsync();
   return Json(new { stamp = note.UpdatedAt.Ticks.ToString() });

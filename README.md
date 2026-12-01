@@ -74,21 +74,25 @@ Not gövdesinde ```` ``` ```` satırları arası kod bloğu, tek başına `[resi
 - Açık / koyu tema
 - 10 ABAP kategorisi + SAP BTP + Projeler
 - Teknik sembolleri de (`?=`, `VALUE #(`) arayan arama: en ilgili sonuç üstte (başlık > etiket > kod > metin > resimdeki yazı), her sonuçta vurgulu pasaj, kategori ve etiket filtreleri; açılan notta eşleşmeler işaretlenir
+- Fosforlu kalem: notta, düzenleme kutularında, yapışkan notlarda ve ipuçlarında metni fareyle seçince balon çıkar; sarı (`⟦ ⟧`) ya da kırmızı (`⟪ ⟫`) vurgu eklenir, "Kaldır" ile silinir
 - Arama kabul testi: uygulama açıkken `powershell -ExecutionPolicy Bypass -File scripts\Test-Search.ps1` → `tests/arama-testleri.json`'daki sorgularda beklenen not ilk 5'te mi ölçer
 - Etiketler ve kaynaklar ayrı tablolarda: bir etiket birçok notta kullanılır; kaynak OneNote bölümü (`OneNote: defter › bölüm`), dosya adı veya web adresidir, formda metin olarak girilir. `https://...` ya da `www.` ile başlayan kaynak notta tıklanabilir link olur (yeni sekmede açılır)
 - 📌 Yapışkan Notlar: OneNote'taki gibi her sayfanın sağında, üst menünün altında sabit bir sütun (kartlarda renkli üst şerit; renk noktaları kartın üstüne gelince görünür); ABAP notlarından ayrı, aktivite ve yapılacak notları için. Yazdıkça kaydedilir; 6 renk, ✓ tamamlandı (sona iner), ⠿ ile sürükleyip sıralama. ⇥ ile kapatılır (kenarda 📌 sekmesi kalır, seçim hatırlanır); 1200 pikselden dar ekranda kapalı başlar, 📌 ile içeriğin üstüne açılır. Notlar veritabanında durur, yedekle diğer bilgisayara da geçer
 - 404 / hata durumunda uygulamanın kendi hata sayfası
 - Otomatik yedek: günlük + not kaydedince + kapanışta; son 14 gün yerelde ve OneDrive'da; iki bilgisayar arasında otomatik aktarım
-- Günün Quiz'i (aşağıda)
+- Kod Pratiği: kolaydan zora 50 ABAP problemi (aşağıda)
 
-## Günün Quiz'i
+## Kod Pratiği
 
-Menüdeki **Günün Quiz'i** sayfası, cevaplama, Leitner kutuları ve istatistiklerle hazır; ancak **soru üretici şu an bağlı değil**. Sorular `Services/QuizService.cs` içindeki `GenerateAsync` metodunun döndürdüğü listeden gelir; bu metot şimdilik boş liste döner ve sayfa "Henüz soru yok" gösterir.
+Menüdeki **Kod Pratiği** (`/Pratik`, işlem kodu `ZKOD`) HackerRank tarzı ABAP problemleridir: 50 problem, kolaydan zora (1–18 kolay, 19–36 orta, 37–50 zor). Problemler notlardan üretilmez; `Services/PracticeBank.cs` içinde elle yazılmıştır.
 
-- **Aralıklı tekrar (Leitner):** doğru cevap notu bir üst kutuya taşır (1, 2, 4, 8, 16 gün sonra yeniden sorulur), yanlış cevap 1. kutuya geri gönderir.
-- **Gün boyu aynı quiz:** sorular veritabanına yazılır; yedekle diğer bilgisayara da geçer. Soru üretilmeyen gün kaydedilmez.
-- **↻ Yeni quiz:** hiç cevap vermediysen sorular yerinde yenilenir; cevap verdiysen aynı gün yeni bir tur açılır. Cevapladığın sorular ve 👍/👎 puanları kaydedilir.
-- **Kapsam:** `appsettings.json` → `Quiz:ExcludeCategories` (varsayılan: Projeler, firmaya özel notlar). Bu kapsamdaki notları `QuizService.QuizNotesAsync` verir.
+- **Akış:** problemi oku → kodu editörde kendin yaz → **Gönder** (Ctrl+Enter) → kontrol listesi ve örnek çözüm açılır → yüzde kaçını çözdüğünü sürgüyle ya da sayı yazarak gir (%100 = çözüldü). ABAP bu bilgisayarda çalıştırılamadığı için otomatik test yoktur; kontrol listesi sadece kodda beklenen parçaları arar.
+- **Kendin yaz:** editörde yapıştırma ve sürükle-bırak kapalıdır. Tab / Shift+Tab girinti, Enter önceki satırın girintisini korur.
+- **Taslak:** yazdıkça kaydedilir (Ctrl+S hemen kaydeder). Gönderdikten sonra kod kilitlenir; **↺ Yeniden dene** ile düzenlemeye açılır, **Sıfırdan başla** kodu siler.
+- **İlerleme:** listede toplam ve seviye başına çözülen sayısı; filtreler: Kolay / Orta / Zor / Çözülmemiş. İlerleme veritabanında (`PracticeProgress`) durur, yedekle diğer bilgisayara da geçer.
+- **Yeni problem eklemek:** `PracticeBank.All` listesinin sonuna yeni numarayla ekle (51, 52, …); mevcut numaraları değiştirme, ilerleme numaraya bağlıdır.
+
+Eski **Günün Quiz'i** sayfası kaldırıldı. `QuizDays` / `QuizQuestions` / `NoteReviews` tabloları eski veriler kaybolmasın diye veritabanında duruyor.
 
 ## Yedekleme ve iki bilgisayar
 
@@ -159,9 +163,12 @@ Açık olsa bile tam aktarım (`--import-onenote --apply`, veritabanını silip 
 | Categories | 10 ABAP kategorisi + SAP BTP + Projeler |
 | Companies | Projeler kategorisindeki firmalar |
 | Tags / NoteTags | Etiketler ve not–etiket bağlantıları (çoka çok) |
-| Sources | Notların kaynağı: OneNote defter + bölüm, dosya adı veya web adresi |
+| Sources | Kaynaklar: OneNote defter + bölüm, dosya adı veya web adresi |
+| NoteSources | Not–kaynak bağlantısı: bir notun birden çok kaynağı, her biri sırası ve sayfa numarasıyla |
 | NoteImages | Resimler ve resimlerden okunan yazı (OCR) |
-| QuizDays / QuizQuestions | Günlük quiz'ler (gün + tur), sorular, verilen cevaplar ve 👍/👎 puanları |
+| NoteTips | Nota özel ipuçları (okuma/düzenleme ekranında notun sağındaki sütun) |
+| PracticeProgress | Kod pratiği: problem başına yazılan kod, durum (taslak / gönderildi / çözüldü / çözülemedi), deneme sayısı |
+| QuizDays / QuizQuestions | Eski quiz sayfasının verileri (sayfa kaldırıldı, veriler duruyor) |
 | NoteReviews | Her notun aralıklı tekrar kutusu ve sonraki tekrar tarihi |
 | StickyNotes | Yapışkan notlar: metin, renk, tamamlandı, panodaki sıra |
 

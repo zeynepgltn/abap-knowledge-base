@@ -1,23 +1,37 @@
 @model Note
 @using ABAPKnowledgeBase.Services
 @* Not gövdesini metin, kod bloğu ve resim parçalarına ayırarak çizer.
-   Metin ve kod parçaları fosforlu kalem için işaretlenir: data-seg = parça no, data-o = işaretsiz metindeki konum (site.js). *@
+   Metin ve kod parçaları fosforlu kalem için işaretlenir: data-seg = parça no, data-o = işaretsiz metindeki konum (site.js).
+   data-start: parçanın gövdedeki yeri; Ctrl+D/Düzenle ile açılan editör okunan yerden başlar. *@
 @{ var segments = NoteBody.Parse(Model.Body); }
 @for (var si = 0; si < segments.Count; si++)
 {
     var part = segments[si];
+    // Editördeki boş satırlar okurken boşluk olarak görünür (--gap: satır sayısı, site.css).
+    var gapStyle = part.Gap > 0 ? $"--gap:{part.Gap};" : "";
     switch (part.Kind)
     {
         case NoteBody.Kind.Code:
-            <pre class="doc-code" tabindex="0"><code data-seg="@si">@NoteBody.RenderRuns(part.Text)</code></pre>
+            <pre class="doc-code" tabindex="0" style="@(gapStyle == "" ? null : gapStyle)"><code data-seg="@si" data-start="@part.Start">@NoteBody.RenderRuns(part.Text)</code></pre>
             break;
         case NoteBody.Kind.Image:
-            @* v: not değişince adres de değişir; tarayıcı önbellekteki eski resmi göstermez. *@
-            <img class="note-img" loading="lazy" alt="Not resmi @part.ImageOrder"
-                 src="@Url.Action("Image", "Notes", new { noteId = Model.Id, order = part.ImageOrder, v = Model.UpdatedAt.Ticks })" />
+            @* v: not değişince adres de değişir; tarayıcı önbellekteki eski resmi göstermez.
+               Boyut: okuma ekranında resmin üstüne gelince yüzde düğmeleri ve sağ alt köşede sürükleme tutamacı çıkar (site.js). *@
+            <figure class="note-figure @(part.Width is null ? "" : "sized")" data-img-order="@part.ImageOrder" style="@(gapStyle + (part.Width is { } w ? $"width:{w}%" : "") is { Length: > 0 } fs ? fs : null)">
+                <img class="note-img" loading="lazy" alt="Not resmi @part.ImageOrder"
+                     src="@Url.Action("Image", "Notes", new { noteId = Model.Id, order = part.ImageOrder, v = Model.UpdatedAt.Ticks })" />
+                <span class="img-tools" role="group" aria-label="Resim boyutu">
+                    @foreach (var size in new[] { 25, 50, 75, 100 })
+                    {
+                        <button type="button" data-img-size="@size" aria-pressed="@(part.Width == size ? "true" : "false")" title="Metin genişliğinin %@size'i">%@size</button>
+                    }
+                    <button type="button" data-img-size="" aria-pressed="@(part.Width is null ? "true" : "false")" title="Resmin kendi boyu">Asıl</button>
+                </span>
+                <span class="img-resize" data-img-resize title="Boyutu değiştirmek için sürükle" aria-hidden="true"></span>
+            </figure>
             break;
         default:
-            <div class="body-text" data-seg="@si">@NoteBody.RenderRuns(part.Text)</div>
+            <div class="body-text" data-seg="@si" data-start="@part.Start" style="@(gapStyle == "" ? null : gapStyle)">@NoteBody.RenderRuns(part.Text)</div>
             break;
     }
 }

@@ -7,18 +7,26 @@ namespace ABAPKnowledgeBase.Services;
 /// <summary>
 /// Not gövdesindeki basit işaretleri parçalara ayırır:
 ///  ``` ile açılıp kapanan satırlar kod bloğudur,
-///  tek başına "[resim:3]" satırı notun 3. resmidir, geri kalanı düz metindir.
-///  Metindeki ⟦...⟧ fosforlu kalem vurgusudur (okuma ekranında seçip "Vurgula" ile eklenir).
+///  tek başına "[resim:3]" satırı notun 3. resmidir ("[resim:3 50%]": metin genişliğinin %50'si), geri kalanı düz metindir.
+///  Metindeki ⟦...⟧ sarı, ⟪...⟫ kırmızı fosforlu kalem vurgusudur (metni fareyle seçince çıkan balondan eklenir).
 /// Görünüm her parçayı ayrı çizer; metin her zaman HTML olarak kodlanır.
 /// </summary>
 public static partial class NoteBody {
  public enum Kind { Text, Code, Image }
  // Start/Length: parçanın metninin, satır sonları "\n"e çevrilmiş gövdedeki yeri (vurgu eklerken kullanılır).
- public sealed record Segment(Kind Kind, string Text, int ImageOrder = 0, int Start = 0, int Length = 0);
+ // Width: resmin metin alanına göre yüzde genişliği; null = resmin kendi boyu (en fazla alan genişliği).
+ // Gap: parçadan önce bırakılan boş satır sayısı (editördeki boşluk okurken de görünsün diye).
+ public sealed record Segment(Kind Kind, string Text, int ImageOrder = 0, int Start = 0, int Length = 0, int? Width = null, int Gap = 0);
+ public const int MinImageWidth = 10, MaxImageWidth = 100, MaxGap = 6;
  // Vurgu işaretleri. "==" seçilmedi: notlarda "=====" satırları ve JavaScript karşılaştırmaları var.
- public const char MarkOpen = '⟦', MarkClose = '⟧';
+ public const char MarkOpen = '⟦', MarkClose = '⟧';      // sarı
+ public const char RedOpen = '⟪', RedClose = '⟫';        // kırmızı
+ public const int NoColor = 0, Yellow = 1, Red = 2;
+ private static char OpenOf(int color) => color == Red ? RedOpen : MarkOpen;
+ private static char CloseOf(int color) => color == Red ? RedClose : MarkClose;
+ public static int ColorOf(string? name) => name == "red" ? Red : Yellow;
 
- [GeneratedRegex(@"^\s*\[resim:(\d+)\]\s*$")]
+ [GeneratedRegex(@"^\s*\[resim:(\d+)(?:\s+(\d{1,3})\s*%)?\]\s*$")]
  private static partial Regex ImageLine();
 
  public static string Normalize(string? body) => (body ?? "").Replace("\r\n", "\n");
@@ -29,17 +37,25 @@ public static partial class NoteBody {
   var inCode = false;
   var pos = 0;          // satırın gövdedeki başlangıcı
   var bufferStart = 0;  // buffer'daki ilk satırın başlangıcı
+  var gap = 0;          // atılan boş satırlar: sonraki parçanın üstünde boşluk olarak gösterilir
+  void Add(Segment s) { result.Add(s with { Gap = result.Count == 0 ? 0 : Math.Min(gap, MaxGap) }); gap = 0; }
   void Flush(Kind kind) {
    var text = string.Join('\n', buffer);
+   var lines = buffer.Count;
    buffer.Clear();
    var start = bufferStart;
-   // Kod bloğunun içindeki boşluklar korunur; metinde baştaki/sondaki boş satırlar atılır.
+   // Kod bloğunun içindeki boşluklar korunur; metinde baştaki/sondaki boş satırlar atılır (yerine Gap).
    if (kind == Kind.Text) {
+    if (lines > 0 && text.Trim('\n').Length == 0) { gap += lines; return; }
     var lead = text.Length - text.TrimStart('\n').Length;
+    var trail = text.Length - text.TrimEnd('\n').Length;
     text = text.Trim('\n');
     start += lead;
+    gap += lead;
+    if (text.Trim().Length > 0) { Add(new Segment(kind, text, 0, start, text.Length)); gap = trail; }
+    return;
    }
-   if (text.Trim().Length > 0) result.Add(new Segment(kind, text, 0, start, text.Length));
+   if (text.Trim().Length > 0) Add(new Segment(kind, text, 0, start, text.Length));
   }
   foreach (var raw in Normalize(body).Split('\n')) {
    var lineStart = pos; pos += raw.Length + 1;
@@ -51,7 +67,8 @@ public static partial class NoteBody {
    var image = inCode ? null : ImageLine().Match(raw);
    if (image is { Success: true }) {
     Flush(Kind.Text);
-    result.Add(new Segment(Kind.Image, "", int.Parse(image.Groups[1].Value)));
+    int? width = image.Groups[2].Success ? Math.Clamp(int.Parse(image.Groups[2].Value), MinImageWidth, MaxImageWidth) : null;
+    Add(new Segment(Kind.Image, "", int.Parse(image.Groups[1].Value), Width: width));
     continue;
    }
    if (buffer.Count == 0) bufferStart = lineStart;
@@ -62,16 +79,34 @@ public static partial class NoteBody {
   return result;
  }
 
- /// <summary>Metni vurgulu/vurgusuz parçalara böler; işaretler atılır. Kapanmamış ⟦ düz metin sayılır.</summary>
- public static List<(string Text, bool Marked)> Runs(string text) {
-  var runs = new List<(string, bool)>();
+ /// <summary>
+ /// Gövdedeki "[resim:order]" satırlarının genişliğini değiştirir (kod blokları hariç). width null ise yüzde yazılmaz
+ /// (resim kendi boyunda, en fazla alan genişliğinde); 100 = alanın tamamı (küçük resim büyütülür). Resim satırı yoksa null döner.
+ /// </summary>
+ public static string? SetImageWidth(string? body, int order, int? width) {
+  var token = width is null ? $"[resim:{order}]" : $"[resim:{order} {Math.Clamp(width.Value, MinImageWidth, MaxImageWidth)}%]";
+  var lines = Normalize(body).Split('\n');
+  var inCode = false; var found = false;
+  for (var i = 0; i < lines.Length; i++) {
+   if (lines[i].TrimStart().StartsWith("```")) { inCode = !inCode; continue; }
+   if (inCode) continue;
+   var m = ImageLine().Match(lines[i]);
+   if (m.Success && int.Parse(m.Groups[1].Value) == order) { lines[i] = token; found = true; }
+  }
+  return found ? string.Join('\n', lines) : null;
+ }
+
+ /// <summary>Metni vurgu rengine göre parçalara böler (0 = vurgusuz); işaretler atılır. Kapanmamış işaret düz metin sayılır.</summary>
+ public static List<(string Text, int Color)> Runs(string text) {
+  var runs = new List<(string, int)>();
   var i = 0;
   while (i < text.Length) {
-   var open = text.IndexOf(MarkOpen, i);
-   var close = open < 0 ? -1 : text.IndexOf(MarkClose, open + 1);
-   if (open < 0 || close < 0) { runs.Add((text[i..], false)); break; }
-   if (open > i) runs.Add((text[i..open], false));
-   if (close > open + 1) runs.Add((text[(open + 1)..close], true));
+   var open = text.IndexOfAny([MarkOpen, RedOpen], i);
+   var color = open < 0 ? NoColor : text[open] == RedOpen ? Red : Yellow;
+   var close = open < 0 ? -1 : text.IndexOf(CloseOf(color), open + 1);
+   if (open < 0 || close < 0) { runs.Add((text[i..], NoColor)); break; }
+   if (open > i) runs.Add((text[i..open], NoColor));
+   if (close > open + 1) runs.Add((text[(open + 1)..close], color));
    i = close + 1;
   }
   return runs;
@@ -79,37 +114,39 @@ public static partial class NoteBody {
 
  /// <summary>İşaretsiz metin (quiz, arama pasajı vb. için).</summary>
  public static string Plain(string? text) =>
-  string.IsNullOrEmpty(text) ? text ?? "" : text.Replace(MarkOpen.ToString(), "").Replace(MarkClose.ToString(), "");
+  string.IsNullOrEmpty(text) ? text ?? "" : string.Concat(text.Where(c => c is not (MarkOpen or MarkClose or RedOpen or RedClose)));
 
  /// <summary>
  /// Bir metin parçasında (gövdedeki metin ya da kod bölümü) [start, end) aralığını vurgular ya da vurguyu kaldırır.
  /// Konumlar işaretsiz metindedir. Geçersiz istek için null döner; aksi halde yeni gövde.
  /// </summary>
- public static string? SetMark(string? body, int segmentIndex, int start, int end, bool on) {
+ public static string? SetMark(string? body, int segmentIndex, int start, int end, bool on, int color = Yellow) {
   var normalized = Normalize(body);
   var segments = Parse(normalized);
   if (segmentIndex < 0 || segmentIndex >= segments.Count || segments[segmentIndex].Kind == Kind.Image) return null;
   var seg = segments[segmentIndex];
-  return SetMarkText(seg.Text, start, end, on) is { } text ? normalized[..seg.Start] + text + normalized[(seg.Start + seg.Length)..] : null;
+  return SetMarkText(seg.Text, start, end, on, color) is { } text ? normalized[..seg.Start] + text + normalized[(seg.Start + seg.Length)..] : null;
  }
 
- /// <summary>Tek bir metnin tamamında (ör. notun ayrı "ABAP kodu" alanı) vurgu ekler/kaldırır. Çakışan ve bitişik vurgular birleşir.</summary>
- public static string? SetMarkText(string? source, int start, int end, bool on) {
+ /// <summary>Tek bir metnin tamamında (ör. notun ayrı "ABAP kodu" alanı) vurgu ekler/kaldırır. Aynı renkteki bitişik vurgular birleşir;
+ /// başka renkteki vurgunun üstüne gelen kısım yeni rengi alır.</summary>
+ public static string? SetMarkText(string? source, int start, int end, bool on, int color = Yellow) {
   var runs = Runs(Normalize(source));
   var plain = string.Concat(runs.Select(r => r.Text));
   if (start < 0 || end > plain.Length || start >= end) return null;
-  var mask = new bool[plain.Length];
+  var mask = new int[plain.Length];
   var k = 0;
-  foreach (var (text, marked) in runs) { for (var j = 0; j < text.Length; j++) mask[k++] = marked; }
+  foreach (var (text, c) in runs) { for (var j = 0; j < text.Length; j++) mask[k++] = c; }
   // Seçimin başındaki/sonundaki boşluklar vurgulanmaz.
   if (on) { while (start < end && char.IsWhiteSpace(plain[start])) start++; while (end > start && char.IsWhiteSpace(plain[end - 1])) end--; }
   if (start >= end) return null;
-  for (var j = start; j < end; j++) mask[j] = on;
+  var value = on ? (color == Red ? Red : Yellow) : NoColor;
+  for (var j = start; j < end; j++) mask[j] = value;
   var sb = new StringBuilder();
   for (var j = 0; j < plain.Length; j++) {
-   if (mask[j] && (j == 0 || !mask[j - 1])) sb.Append(MarkOpen);
+   if (mask[j] != NoColor && (j == 0 || mask[j - 1] != mask[j])) sb.Append(OpenOf(mask[j]));
    sb.Append(plain[j]);
-   if (mask[j] && (j == plain.Length - 1 || !mask[j + 1])) sb.Append(MarkClose);
+   if (mask[j] != NoColor && (j == plain.Length - 1 || mask[j + 1] != mask[j])) sb.Append(CloseOf(mask[j]));
   }
   return sb.ToString();
  }
@@ -117,11 +154,14 @@ public static partial class NoteBody {
  /// <summary>Metni vurgulu çizer: her parça data-o (işaretsiz metindeki konum) taşır; site.js seçimi buradan hesaplar.</summary>
  public static IHtmlContent RenderRuns(string? text) {
   var sb = new StringBuilder(); var offset = 0;
-  foreach (var (run, marked) in Runs(Normalize(text))) {
+  foreach (var (run, color) in Runs(Normalize(text))) {
    var encoded = WebUtility.HtmlEncode(run);
-   sb.Append(marked ? $"<mark class=\"hl\" data-o=\"{offset}\" title=\"Vurguyu kaldırmak için tıkla\">{encoded}</mark>" : $"<span data-o=\"{offset}\">{encoded}</span>");
+   sb.Append(color != NoColor
+    ? $"<mark class=\"hl{(color == Red ? " hl-red" : "")}\" data-o=\"{offset}\" title=\"Vurguyu kaldırmak için tıkla\">{encoded}</mark>"
+    : $"<span data-o=\"{offset}\">{encoded}</span>");
    offset += run.Length;
   }
   return new HtmlString(sb.ToString());
  }
+
 }
