@@ -131,6 +131,7 @@ public class NotesController(NotesDbContext db) : Controller {
   await CheckCompany(note);
   await CheckSubcategory(note);
   var images = await ReadImagesAsync(newImages);
+  CheckContent(note, images);
   if (!ModelState.IsValid) {
    await LoadCategories();
    if (inline) { ViewBag.Inline = true; ViewBag.CancelUrl = Url.Action(nameof(Index), new { category = note.CategoryId > 0 ? note.CategoryId : (int?)null, company = note.CompanyId, q = returnQ }); }
@@ -171,6 +172,12 @@ public class NotesController(NotesDbContext db) : Controller {
   return result;
  }
 
+ // Açıklama ve kod tek başına boş bırakılabilir ama not tamamen boş olamaz.
+ private void CheckContent(Note note, List<UploadedImage> images) {
+  if (string.IsNullOrWhiteSpace(note.Body) && string.IsNullOrWhiteSpace(note.Code) && images.Count == 0)
+   ModelState.AddModelError(nameof(note.Body), "Not boş olamaz: açıklama, ABAP kodu veya resimden en az birini ekle.");
+ }
+
  // Yeni resimleri nota ekler ve metindeki yer tutucuları gerçek resim satırlarına çevirir.
  private static string AttachImages(string body, List<UploadedImage> images, ICollection<NoteImage> target, int firstOrder) {
   var order = firstOrder;
@@ -178,7 +185,7 @@ public class NotesController(NotesDbContext db) : Controller {
    target.Add(new NoteImage { Order = order, ContentType = img.ContentType, Data = img.Data });
    var placeholder = img.Token is null ? null : $"[yeni-resim:{img.Token}]";
    if (placeholder is not null && body.Contains(placeholder)) body = body.Replace(placeholder, $"[resim:{order}]");
-   else body = body.TrimEnd() + $"\n[resim:{order}]";
+   else body = body.TrimEnd() is { Length: > 0 } text ? text + $"\n[resim:{order}]" : $"[resim:{order}]";
    order++;
   }
   // Dosyası gelmeyen (ör. formdan kaldırılan) yer tutucular metinde kalmasın.
@@ -198,6 +205,7 @@ public class NotesController(NotesDbContext db) : Controller {
   await CheckCompany(input);
   await CheckSubcategory(input);
   var images = await ReadImagesAsync(newImages);
+  CheckContent(input, images);
   if(!ModelState.IsValid){
    await LoadCategories();
    // Hata olursa tam sayfa düzenleme gösterilir ama dönüş adresi korunur.
@@ -207,7 +215,8 @@ public class NotesController(NotesDbContext db) : Controller {
   }
   var note=await LoadForEdit(id);if(note is null)return NotFound();
   // Başka kategoriye taşınan not, yeni kategorisinin sonuna eklenir.
-  if(note.CategoryId!=input.CategoryId)note.SortOrder=await NextSortOrder(input.CategoryId);
+  var moved=note.CategoryId!=input.CategoryId;
+  if(moved)note.SortOrder=await NextSortOrder(input.CategoryId);
   note.Title=input.Title;note.Body=input.Body;note.Code=input.Code;note.CategoryId=input.CategoryId;note.SubcategoryId=input.SubcategoryId;note.CompanyId=input.CompanyId;
   note.UpdatedAt=DateTime.UtcNow;
   // Silinen resimlerin satırları metinden de çıkarılır. Yeni resimler en büyük sıranın devamına eklenir
@@ -229,6 +238,11 @@ public class NotesController(NotesDbContext db) : Controller {
   await NoteLinks.RemoveOrphansAsync(db);
   if(inline){
    TempData["Flash"]=$"\"{note.Title}\" kaydedildi.";
+   // Başka kategoriye taşınan not: ekran bulunduğu listede kalır (not yeni yerinde açılmaz).
+   if(moved){
+    TempData["Flash"]=$"\"{note.Title}\" \"{await db.Categories.Where(c=>c.Id==note.CategoryId).Select(c=>c.Name).FirstAsync()}\" kategorisine taşındı.";
+    if(returnCategory is not null && returnCategory!=note.CategoryId)return RedirectToAction(nameof(Index),new{category=returnCategory,q=returnQ,company=returnCompany});
+   }
    // Not başka bir firmaya/kategoriye taşındıysa listede kaybolmasın diye firma filtresi bırakılır.
    if(returnCompany is not null && returnCompany!=note.CompanyId)returnCompany=null;
    return RedirectToAction(nameof(Index),new{category=returnCategory,q=returnQ,company=returnCompany,note=id});
@@ -241,12 +255,19 @@ public class NotesController(NotesDbContext db) : Controller {
  public async Task<IActionResult> Delete(int id, string? q, int? category, int? company) {
   var note = await db.Notes.FindAsync(id);
   if (note is null) return NotFound();
+  // Kategori listesinden silinince silinen notun altındaki (son notsa üstündeki) not açılır; liste aynı yerde kalır.
+  int? neighbor = null;
+  if (string.IsNullOrWhiteSpace(q) && category == note.CategoryId) {
+   var same = db.Notes.Where(n => n.CategoryId == note.CategoryId && n.Id != id && (company == null || n.CompanyId == company));
+   neighbor = await same.Where(n => n.SortOrder > note.SortOrder || (n.SortOrder == note.SortOrder && n.Id > id)).OrderBy(n => n.SortOrder).ThenBy(n => n.Id).Select(n => (int?)n.Id).FirstOrDefaultAsync()
+    ?? await same.Where(n => n.SortOrder < note.SortOrder || (n.SortOrder == note.SortOrder && n.Id < id)).OrderByDescending(n => n.SortOrder).ThenByDescending(n => n.Id).Select(n => (int?)n.Id).FirstOrDefaultAsync();
+  }
   db.Notes.Remove(note);
   await db.SaveChangesAsync();
   await NoteLinks.RemoveOrphansAsync(db);
   TempData["Flash"] = $"\"{note.Title}\" silindi.";
   if (category is null && string.IsNullOrWhiteSpace(q)) category = note.CategoryId;
-  return RedirectToAction(nameof(Index), new { q, category, company });
+  return RedirectToAction(nameof(Index), new { q, category, company, note = neighbor });
  }
 
  // Sayfa listesinde sürükle-bırak sonrası yeni sıra. ids: listedeki notlar yeni sıralarıyla.
@@ -264,6 +285,26 @@ public class NotesController(NotesDbContext db) : Controller {
   for (var i = 0; i < ids.Length; i++) byId[ids[i]].SortOrder = slots[i];
   await db.SaveChangesAsync();
   return NoContent();
+ }
+
+ // Sayfa listesinden sürüklenen not soldaki kategorilerden birine (Projeler'de bir firmaya) bırakılınca taşınır.
+ // Not yeni kategorisinin sonuna eklenir; alt kategorisi "Genel" olur, firma sadece Projeler'de tutulur.
+ public sealed record MoveToRequest(int Id, int CategoryId, int? CompanyId);
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> MoveTo([FromBody] MoveToRequest r) {
+  var note = await db.Notes.FirstOrDefaultAsync(n => n.Id == r.Id);
+  var category = await db.Categories.Where(c => c.Id == r.CategoryId).Select(c => new { c.Id, c.Name }).FirstOrDefaultAsync();
+  if (note is null || category is null) return NotFound();
+  var projects = await ProjectsId();
+  if (r.CompanyId is int cid && (category.Id != projects || !await db.Companies.AnyAsync(c => c.Id == cid))) return BadRequest();
+  if (note.CategoryId == category.Id && note.CompanyId == r.CompanyId) return Json(new { moved = false, category = category.Name });
+  if (note.CategoryId != category.Id) { note.SortOrder = await NextSortOrder(category.Id); note.SubcategoryId = null; }
+  note.CategoryId = category.Id;
+  note.CompanyId = category.Id == projects ? r.CompanyId : null;
+  note.UpdatedAt = DateTime.UtcNow;
+  await db.SaveChangesAsync();
+  var company = note.CompanyId is int id ? await db.Companies.Where(c => c.Id == id).Select(c => c.Name).FirstAsync() : null;
+  return Json(new { moved = true, category = company is null ? category.Name : $"{category.Name} › {company}" });
  }
 
  // ---------- Firmalar (Projeler kategorisinin alt alanı) ----------
@@ -302,6 +343,33 @@ public class NotesController(NotesDbContext db) : Controller {
   }
   db.Companies.Remove(company); await db.SaveChangesAsync();
   TempData["Flash"] = $"\"{company.Name}\" firması silindi.";
+  return RedirectToAction(nameof(Index), new { category = await ProjectsId() });
+ }
+
+ // Proje canlıya geçince: firmanın bütün sayfaları ZIP olarak indirilir (tarayıcı nereye kaydedeceğini sorar, ör. USB bellek).
+ [HttpGet]
+ public async Task<IActionResult> ExportCompany(int id) {
+  var export = await CompanyExport.BuildAsync(db, id);
+  if (export is null) return NotFound();
+  return File(export.Zip, "application/zip", export.FileName);
+ }
+ // Firmayı sayfalarıyla (resim, etiket bağı, kaynak bağı, ipucu dahil) siler. Yanlışlıkla silinmesin diye firma adı aynen yazılmalı.
+ // Silinen veri sadece eski günlerin yedeklerinde kalır (son 14 gün); kalıcı kopya dışa aktarılan ZIP'tir.
+ [HttpPost][ValidateAntiForgeryToken]
+ public async Task<IActionResult> DeleteCompanyWithNotes(int id, string? confirmName) {
+  var company = await db.Companies.FindAsync(id);
+  if (company is null) return NotFound();
+  if (!string.Equals(confirmName?.Trim(), company.Name, StringComparison.CurrentCulture)) {
+   TempData["Flash"] = $"Silinmedi: onay için firma adını aynen \"{company.Name}\" yazmalısın."; TempData["FlashType"] = "W";
+   return RedirectToAction(nameof(Index), new { category = await ProjectsId(), company = id });
+  }
+  await using var tx = await db.Database.BeginTransactionAsync();
+  var count = await db.Notes.Where(n => n.CompanyId == id).ExecuteDeleteAsync();
+  db.Companies.Remove(company);
+  await db.SaveChangesAsync();
+  await tx.CommitAsync();
+  await NoteLinks.RemoveOrphansAsync(db);
+  TempData["Flash"] = $"\"{company.Name}\" firması ve {count} sayfası silindi.";
   return RedirectToAction(nameof(Index), new { category = await ProjectsId() });
  }
 

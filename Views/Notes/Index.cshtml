@@ -121,10 +121,12 @@ else
     <div class="reading-layout @(showTips ? "has-tips" : "")">
         <aside class="note-sidebar category-sidebar" aria-label="Kategoriler">
            <div class="sidebar-top"><h2>Kategoriler</h2><span>@totalNotes not</span></div>
-           <nav class="note-list">
+           @* Ortadaki sayfa listesinden bir not buraya, bir kategorinin (ya da firmanın) üstüne sürüklenirse oraya taşınır (site.js). *@
+           <nav class="note-list" data-move-targets>
+           @Html.AntiForgeryToken()
            @foreach (var c in categories)
            {
-               <a class="category-row @(c.Id == selectedCategory ? "active" : "")" asp-action="Index" asp-route-category="@c.Id" aria-current="@(c.Id == selectedCategory ? "page" : null)">
+               <a class="category-row @(c.Id == selectedCategory ? "active" : "")" data-drop-category="@c.Id" asp-action="Index" asp-route-category="@c.Id" aria-current="@(c.Id == selectedCategory ? "page" : null)">
                    <span class="tcode tcode-s">@TCodes.ForCategory(c.Name)</span><span class="category-row-name">@c.Name</span><span class="category-row-count">@c.NoteCount</span>
                </a>
                @* Projeler açıkken altında firmalar listelenir; her firmanın kendi sayfaları vardır. *@
@@ -132,7 +134,7 @@ else
                {
                    foreach (var f in companies)
                    {
-                       <a class="category-row company-row @(f.Id == selectedCompany ? "active" : "")" asp-action="Index" asp-route-category="@c.Id" asp-route-company="@f.Id">
+                       <a class="category-row company-row @(f.Id == selectedCompany ? "active" : "")" data-drop-category="@c.Id" data-drop-company="@f.Id" asp-action="Index" asp-route-category="@c.Id" asp-route-company="@f.Id">
                            <span>@f.Name</span><span class="category-row-count">@f.NoteCount</span>
                        </a>
                    }
@@ -156,6 +158,21 @@ else
                        <input name="name" value="@companyName" maxlength="100" required aria-label="Firma adı" />
                        <button type="submit">Kaydet</button>
                    </form>
+                   @* Proje canlıya geçince: önce sayfaları ZIP olarak indir (USB'ye kaydet), sonra firmayı sayfalarıyla sil. *@
+                   <div class="company-archive">
+                       <a class="company-export" asp-action="ExportCompany" asp-route-id="@selectedCompany" download>⇩ Sayfaları dışa aktar (ZIP)</a>
+                       <p class="muted">Resimler, kodlar ve ipuçlarıyla; uygulama olmadan tarayıcıda açılır.</p>
+                       @if (Model.Count > 0)
+                       {
+                           <form asp-action="DeleteCompanyWithNotes" asp-route-id="@selectedCompany" method="post" class="company-purge"
+                                 data-confirm="“@companyName” firması ve @Model.Count sayfası kalıcı olarak silinecek. Dışa aktardığın ZIP dosyasını USB'ye kaydettiğinden emin misin?">
+                               @Html.AntiForgeryToken()
+                               <label for="purgeName">Firmayı <b>@Model.Count sayfasıyla</b> silmek için adını yaz:</label>
+                               <input id="purgeName" name="confirmName" autocomplete="off" placeholder="@companyName" required maxlength="100" />
+                               <button type="submit" class="danger-link">Firmayı sayfalarıyla sil</button>
+                           </form>
+                       }
+                   </div>
                    <form asp-action="DeleteCompany" asp-route-id="@selectedCompany" method="post" class="inline-form" onsubmit="return confirm('Firma silinsin mi? (Sadece sayfası olmayan firma silinebilir.)');">
                        @Html.AntiForgeryToken()
                        <button type="submit" class="danger-link">Firmayı sil</button>
@@ -177,14 +194,15 @@ else
            {
                if (item.IsHead)
                {
-                   @* Grup başlığı; sürüklenen sayfa başlığın üstüne bırakılırsa o alt kategoriye geçer. *@
+                   @* Grup başlığı; sürüklenen sayfa başlığın üstüne bırakılırsa o alt kategoriye geçer.
+                      Başlığa tıklanınca grup açılır/kapanır (site.js, tarayıcıda hatırlanır). *@
                    <div class="note-group @(item.Count == 0 ? "is-empty" : "")" data-sub="@(item.Group?.Id.ToString() ?? "")" role="heading" aria-level="3">
-                       <span>@(item.Group?.Name ?? Subcategory.General)</span><b data-group-count>@item.Count</b>
+                       <button type="button" class="note-group-toggle" data-group-toggle aria-expanded="true" title="Aç / kapat"><span class="note-group-chev" aria-hidden="true">▾</span><span>@(item.Group?.Name ?? Subcategory.General)</span></button><b data-group-count>@item.Count</b>
                    </div>
                    continue;
                }
                var n = item.Note!;
-               <a class="note-row @(selectedNote?.Id == n.Id ? "active" : "")" draggable="@(canReorder ? "true" : "false")" data-id="@n.Id" asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@selectedCompany" asp-route-tag="@selectedTag" asp-route-note="@n.Id">
+               <a class="note-row @(selectedNote?.Id == n.Id ? "active" : "")" draggable="true" data-id="@n.Id" asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@selectedCompany" asp-route-tag="@selectedTag" asp-route-note="@n.Id">
                    @if (hits.TryGetValue(n.Id, out var hit))
                    {
                        @* Arama sonucu: başlıkta ve pasajda aranan ifade vurgulanır. *@

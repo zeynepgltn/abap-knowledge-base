@@ -66,10 +66,13 @@ Not gövdesinde ```` ``` ```` satırları arası kod bloğu, tek başına `[resi
 
 - Not ekleme, düzenleme, silme (onaylı), listeleme ve detay görüntüleme
 - Üç kolonlu okuma ekranı (kategoriler, sayfalar, not); düzenleme ve yeni not sağ panelde açılır (bir kategori/firmadayken "+ Yeni Not" o kategori ve firma seçili gelir)
+- Açıklama boş bırakılabilir: not sadece kod bloğundan (ya da resimden) oluşabilir
 - Notlara resim: "Resim ekle" ile seç, ekran görüntüsünü açıklama kutusuna yapıştır (Ctrl+V) veya sürükle-bırak; resim imlecin olduğu yere `[resim:N]` satırı olarak girer. Düzenlemede resimler önizlenir ve silinebilir (PNG/JPEG/GIF/WEBP/BMP, en fazla 10 MB)
 - Etiketler isteğe bağlı: metinde geçmeyen ama aramak isteyeceğin anahtarlar için (program/Tcode adı, proje, modül). Aramada etiket eşleşmesi metinden önde sıralanır ve arama sonuçlarında etiket filtresi olur
 - Projeler kategorisinde firmalara göre gruplama
-- Sayfaları sürükle-bırak ile sıralama
+- Proje canlıya geçince: Projeler › firma › Firma ayarları › **Sayfaları dışa aktar (ZIP)** (sayfalar, resimler, kodlar ve ipuçları; uygulama olmadan tarayıcıda açılır + `notlar.json`). Sonra **Firmayı sayfalarıyla sil** (firma adını yazarak onaylanır)
+- Sayfa listesinde çoklu seçim: Shift+tık aralık, Ctrl+tık tek tek; seçililerden biri sürüklenince hepsi birlikte sıralanır, alt kategoriye ya da soldaki kategoriye taşınır (Esc: seçimi kaldır)
+- Sayfaları sürükle-bırak ile sıralama; bir sayfayı soldaki kategorilerden birinin (Projeler'de bir firmanın) üstüne bırakınca oraya taşınır, ekran olduğu yerde kalır. "Alt kategoriler" ekranında notlar soldaki alt kategorinin üstüne sürüklenip bırakılarak yerleştirilir; satırlara tıklayıp (Shift+tık aralık) birden çok not birlikte sürüklenebilir (hemen kaydedilir; alt kategori adı/yenisi/silme Kaydet ile). Sayfa listesindeki alt kategori grupları başlığa tıklanınca açılıp kapanır; kapalı gruplar tarayıcıda hatırlanır, açık notun grubu hep açık gelir
 - OneNote'tan resimleriyle aktarım; resimlerdeki yazıda (OCR) arama
 - Açık / koyu tema
 - 10 ABAP kategorisi + SAP BTP + Projeler

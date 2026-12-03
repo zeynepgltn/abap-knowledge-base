@@ -166,7 +166,7 @@ public static partial class OneNoteImporter
         var existingCompanies = await db.Companies.ToListAsync();
         // Eşleştirme notun ilk kaynağına (OneNote defter › bölüm) ve başlığına göre yapılır.
         var existing = await db.Notes.AsNoTracking()
-            .Select(n => new { n.Id, n.Title, n.Body, Source = n.NoteSources.OrderBy(s => s.Order).Select(s => s.Source).FirstOrDefault(), n.UpdatedAt }).ToListAsync();
+            .Select(n => new { n.Id, n.Title, n.Body, n.Code, Source = n.NoteSources.OrderBy(s => s.Order).Select(s => s.Source).FirstOrDefault(), n.UpdatedAt }).ToListAsync();
         var bySource = existing.GroupBy(n => $"{n.Source}|{n.Title.Trim()}").ToDictionary(g => g.Key, g => g.ToList());
         var known = existing.Select(n => $"{n.Title.Trim()}|{Normalized(n.Body)}").ToHashSet();
 
@@ -185,7 +185,8 @@ public static partial class OneNoteImporter
                 if (match is not null) { rows.Remove(match); same++; continue; }
                 match = rows[0]; rows.RemoveAt(0);
                 // OneNote'ta sonradan değişen sayfa üzerine yazılmaz, sadece raporlanır (notta elle düzenleme olabilir).
-                if (string.IsNullOrWhiteSpace(match.Body)) fill.Add((match.Id, p));
+                // Sadece kod bloğu olan not boş sayılmaz: açıklaması bilerek boş bırakılmıştır.
+                if (string.IsNullOrWhiteSpace(match.Body) && string.IsNullOrWhiteSpace(match.Code)) fill.Add((match.Id, p));
                 else if (p.Note.UpdatedAt > match.UpdatedAt) changed.Add((match.Id, p));
                 else same++;
                 continue;

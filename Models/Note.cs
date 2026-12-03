@@ -4,7 +4,8 @@ namespace ABAPKnowledgeBase.Models;
 public class Note {
  public int Id {get;set;}
  [Required(ErrorMessage="Başlık gerekli")][StringLength(180)] public string Title {get;set;}="";
- [Required(ErrorMessage="Not içeriği gerekli")] public string Body {get;set;}="";
+ // Boş olabilir (sadece kod bloğu ya da resim olan not); form boş gönderilince null değil "" kalır.
+ [DisplayFormat(ConvertEmptyStringToNull=false)] public string Body {get;set;}="";
 public string? Code { get; set; }
  public int CategoryId {get;set;}
  public Category? Category {get;set;}

@@ -83,8 +83,24 @@ public class SubcategoriesController(NotesDbContext db) : Controller {
   }
   db.Subcategories.RemoveRange(subs.Where(s => deleted.Contains(s.Id)));
   await db.SaveChangesAsync();
-  TempData["Flash"] = $"{category.Name}: {keep.Count} alt kategori, {moved} not yerleştirildi.";
-  return RedirectToAction("Index", "Notes", new { category = id });
+  TempData["Flash"] = $"{category.Name}: {keep.Count} alt kategori kaydedildi{(moved > 0 ? $", {moved} not yerleştirildi" : "")}.";
+  // Ekranda kalınır: yeni alt kategoriye hemen not sürüklenebilsin. Notlara dönüş "Geri dön" ile.
+  return RedirectToAction(nameof(Index), new { id });
+ }
+
+ // Alt kategoriler ekranında birden çok not birlikte sürüklenip bir alt kategoriye (null: Genel) bırakılınca.
+ // Notların hepsi aynı kategoride olmalı, alt kategori de o kategoriye ait olmalı.
+ public sealed record MoveManyRequest(int[]? Ids, int? SubcategoryId);
+ [HttpPost("/Subcategories/MoveMany")][ValidateAntiForgeryToken]
+ public async Task<IActionResult> MoveMany([FromBody] MoveManyRequest req) {
+  var ids = req.Ids?.Distinct().ToArray() ?? [];
+  if (ids.Length == 0) return BadRequest();
+  var notes = await db.Notes.Where(n => ids.Contains(n.Id)).ToListAsync();
+  if (notes.Count != ids.Length || notes.Select(n => n.CategoryId).Distinct().Count() != 1) return BadRequest();
+  if (req.SubcategoryId is int s && !await db.Subcategories.AnyAsync(x => x.Id == s && x.CategoryId == notes[0].CategoryId)) return BadRequest();
+  foreach (var n in notes) n.SubcategoryId = req.SubcategoryId;
+  await db.SaveChangesAsync();
+  return NoContent();
  }
 
  // Sayfa listesinde sürükle-bırak: not başka bir alt kategori başlığının altına bırakılınca.

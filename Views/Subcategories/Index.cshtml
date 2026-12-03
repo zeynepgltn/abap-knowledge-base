@@ -11,7 +11,7 @@
 }
 <section class="screen-head">
     <div class="screen-title"><span class="tcode">@code</span><h1>@Model.Category.Name <span class="hero-sub">› alt kategoriler</span></h1></div>
-    <p class="muted">Notları alt kategorilere yerleştir. Seçmediğin notlar Genel'de kalır.</p>
+    <p class="muted">Notları sağdan tutup soldaki alt kategorinin üstüne sürükle-bırak (ya da listeden seç); not hemen kaydedilir. Birden çok not için satırlara tıklayıp seç (Shift+tık: aralık), seçililerden birini sürükle. Yerleştirmediğin notlar Genel'de kalır. Alt kategori adı, yenisi ve silme için Kaydet'e bas.</p>
 </section>
 <a class="back-link" asp-controller="Notes" asp-action="Index" asp-route-category="@Model.Category.Id"><span aria-hidden="true">←</span> @Model.Category.Name</a>
 <form method="post" action="/Subcategories/@Model.Category.Id" class="subcat-form">
@@ -20,15 +20,16 @@
         <section class="form-card subcat-list" aria-labelledby="subcat-list-title">
             <h2 id="subcat-list-title">Alt kategoriler</h2>
             <ul>
-                <li class="subcat-row subcat-general"><span class="subcat-name">Genel</span><span class="subcat-note">alt kategorisi olmayan notlar</span></li>
+                @* data-drop-sub: sağdaki bir not bu satırın üstüne bırakılınca seçim kutusu bu değere geçer (site.js); kayıt yine Kaydet ile. *@
+                <li class="subcat-row subcat-general" data-drop-sub=""><span class="subcat-name">Genel</span><span class="subcat-note">alt kategorisi olmayan notlar</span><span class="subcat-count" title="Not sayısı" data-sub-count="">@Model.Notes.Count(n => n.Selected == "")</span></li>
                 @for (var i = 0; i < Model.Existing.Count; i++)
                 {
                     var s = Model.Existing[i];
-                    <li class="subcat-row">
+                    <li class="subcat-row" data-drop-sub="id:@s.Id">
                         <input type="hidden" name="subId" value="@s.Id" />
                         <label class="sr-only" for="sub-@s.Id">Alt kategori adı</label>
                         <input id="sub-@s.Id" name="subName" value="@s.Name" maxlength="80" required />
-                        <span class="subcat-count" title="Not sayısı">@s.Count</span>
+                        <span class="subcat-count" title="Not sayısı" data-sub-count="id:@s.Id">@s.Count</span>
                         <label class="subcat-del"><input type="checkbox" name="subDelete" value="@s.Id" /> Sil</label>
                     </li>
                 }
@@ -37,17 +38,17 @@
                     <input id="new-sub" name="newName" maxlength="80" placeholder="+ Yeni alt kategori adı" />
                 </li>
             </ul>
-            <p class="muted subcat-help">Silinen alt kategorinin notları Genel'e düşer, not silinmez. Yeni yazdığın adı notlara kaydettikten sonra seçebilirsin.</p>
+            <p class="muted subcat-help">Silinen alt kategorinin notları Genel'e düşer, not silinmez. Yeni yazdığın alt kategoriye not bırakmak için önce Kaydet'e bas.</p>
         </section>
         <section class="form-card subcat-notes" aria-labelledby="subcat-notes-title">
-            <div class="subcat-notes-head"><h2 id="subcat-notes-title">Notlar</h2><span class="muted">@Model.Notes.Count not</span></div>
+            <div class="subcat-notes-head"><h2 id="subcat-notes-title">Notlar</h2><span class="subcat-pick-info" data-pick-info hidden><b data-pick-count>0</b> seçili · sürükleyip bırak <button type="button" class="link-button" data-pick-clear>Seçimi kaldır</button></span><span class="muted">@Model.Notes.Count not</span></div>
             <ol class="subcat-table">
                 @foreach (var n in Model.Notes)
                 {
-                    <li>
+                    <li draggable="true" data-note-row title="Sürükleyip soldaki bir alt kategorinin üstüne bırak. Birden fazla not için önce satırlara tıklayıp seç (Shift+tık: aralık).">
                         <input type="hidden" name="noteId" value="@n.Id" />
-                        <label for="note-@n.Id">@n.Title</label>
-                        <select id="note-@n.Id" name="noteSub">
+                        <span class="subcat-pickcell"><span class="subcat-grip" aria-hidden="true">⠿</span><input type="checkbox" class="subcat-pick" data-pick aria-label="Seç: @n.Title" /><span class="subcat-title">@n.Title</span></span>
+                        <select id="note-@n.Id" name="noteSub" aria-label="@n.Title: alt kategori">
                             @foreach (var o in options)
                             {
                                 <option value="@o.Value" selected="@(o.Value == n.Selected)">@o.Label</option>
@@ -58,5 +59,5 @@
             </ol>
         </section>
     </div>
-    <div class="subcat-actions actions"><button type="submit" class="action"><span>Kaydet</span></button><a asp-controller="Notes" asp-action="Index" asp-route-category="@Model.Category.Id">Vazgeç</a></div>
+    <div class="subcat-actions actions"><button type="submit" class="action"><span>Kaydet</span></button><a asp-controller="Notes" asp-action="Index" asp-route-category="@Model.Category.Id">Geri dön</a></div>
 </form>

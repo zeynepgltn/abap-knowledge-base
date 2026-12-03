@@ -65,6 +65,12 @@ document.addEventListener('DOMContentLoaded',()=>{
    }
    return pos;
   };
+  // Okuma ekranındaki işlemler (sil, yeni not, firma ekle/adlandır…) sayfayı yeniden yükler: konum korunsun.
+  // Düzenleme formu kendi konumunu aşağıda saklar.
+  layout.addEventListener('submit',e=>{
+   const f=e.target; if(e.defaultPrevented||(f.method||'').toLowerCase()!=='post'||f.querySelector('textarea[name="Body"]'))return;
+   store({});
+  });
   layout.addEventListener('click',e=>{
    if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;
    if(e.target.closest('.note-sidebar a[href]'))store({});
@@ -120,7 +126,150 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(a.top<b.top||a.bottom>b.bottom)l.scrollTop+=a.top-b.top-b.height/3;
   }
  }
+ // Sayfa listesinde çoklu seçim: Shift+tık aralık seçer (açık nottan ya da son tıklanandan), Ctrl+tık tek tek ekler/çıkarır,
+ // Esc seçimi kaldırır. Seçili sayfalardan biri sürüklenince hepsi birlikte taşınır (sıralama, alt kategori, soldaki kategori).
+ // Normal tık eskisi gibi notu açar.
+ const pageList=document.querySelector('.reading-layout .note-sidebar:not(.category-sidebar) .note-list');
+ const picks=()=>[...(pageList?.querySelectorAll('.note-row.picked')??[])];
+ let pickInfo=null;
+ const showPicks=()=>{
+  const n=picks().length; if(!pageList)return;
+  if(!pickInfo){
+   pickInfo=document.createElement('div'); pickInfo.className='pick-info'; pickInfo.setAttribute('aria-live','polite');
+   pickInfo.innerHTML='<span><b data-n></b> sayfa seçili · birini sürükle</span><button type="button" class="link-button">Seçimi kaldır</button>';
+   pickInfo.querySelector('button').addEventListener('click',()=>{picks().forEach(r=>r.classList.remove('picked')); showPicks();});
+   pageList.before(pickInfo);
+  }
+  pickInfo.hidden=n===0; pickInfo.querySelector('[data-n]').textContent=n;
+ };
+ if(pageList){
+  let anchor=pageList.querySelector('.note-row.active');
+  const visibleRows=()=>[...pageList.querySelectorAll('.note-row[data-id]')].filter(r=>!r.hidden);
+  // Shift+tık metni seçmesin.
+  pageList.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target.closest('.note-row'))e.preventDefault();});
+  pageList.addEventListener('click',e=>{
+   const row=e.target.closest('.note-row[data-id]'); if(!row||!(e.shiftKey||e.ctrlKey||e.metaKey))return;
+   e.preventDefault(); e.stopPropagation();
+   if(e.shiftKey){
+    const rows=visibleRows(), a=rows.indexOf(anchor&&anchor.isConnected&&!anchor.hidden?anchor:row), b=rows.indexOf(row);
+    if(!(e.ctrlKey||e.metaKey))picks().forEach(r=>r.classList.remove('picked'));
+    for(let i=Math.min(a,b);i<=Math.max(a,b);i++)rows[i].classList.add('picked');
+   } else { row.classList.toggle('picked'); anchor=row; }
+   showPicks();
+  },true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picks().length&&!e.target.closest?.('input,textarea,select,[contenteditable]')){picks().forEach(r=>r.classList.remove('picked')); showPicks();}});
+ }
+ // Sayfa listesinden bir not (ya da seçili notlar) soldaki kategoriye (Projeler'de firmaya) sürüklenip bırakılınca oraya taşınır.
+ // Ekran olduğu yerde kalır: notlar bu listeden çıkar, sayılar güncellenir; açık olan not taşındıysa yerine yakınındaki not açılır.
+ const moveTargets=document.querySelector('[data-move-targets]');
+ if(moveTargets){
+  // Açık not taşınıp liste yeniden yüklendiyse "taşındı" mesajı yeni sayfada da gösterilir.
+  try{const m=sessionStorage.getItem('tasindi'); sessionStorage.removeItem('tasindi'); const st=document.querySelector('[data-status-text]');
+   if(m&&st){st.textContent=m; st.closest('[role=status]')?.setAttribute('data-type','S');}}catch{}
+  let row=null;
+  document.addEventListener('dragstart',e=>{row=e.target.closest?.('.note-row[data-id]')||null; if(row&&!row.closest('.note-list[data-reorder="true"]'))e.dataTransfer.setData('text/plain',row.dataset.id);},true);
+  document.addEventListener('dragend',()=>{row=null; moveTargets.querySelectorAll('.drop-over').forEach(x=>x.classList.remove('drop-over'));},true);
+  const target=e=>row?e.target.closest?.('[data-drop-category]'):null;
+  moveTargets.addEventListener('dragover',e=>{const t=target(e); if(!t)return; e.preventDefault(); e.dataTransfer.dropEffect='move';
+   moveTargets.querySelectorAll('.drop-over').forEach(x=>{if(x!==t)x.classList.remove('drop-over');}); t.classList.add('drop-over');});
+  moveTargets.addEventListener('dragleave',e=>{const t=target(e); if(t&&!t.contains(e.relatedTarget))t.classList.remove('drop-over');});
+  moveTargets.addEventListener('drop',async e=>{
+   const t=target(e); if(!t)return; e.preventDefault(); t.classList.remove('drop-over');
+   // Seçili bir sayfa sürüklendiyse seçili sayfaların hepsi taşınır.
+   const group=row.classList.contains('picked')?picks():[row];
+   const status=document.querySelector('[data-status-text]');
+   const searching=!row.closest('.note-list[data-reorder="true"]');
+   group.forEach(r=>{r.dataset.moved='1';});
+   try{
+    const token=moveTargets.querySelector('input[name="__RequestVerificationToken"]').value;
+    const done=[]; let where='';
+    for(const r of group){
+     const res=await fetch('/Notes/MoveTo',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},
+      body:JSON.stringify({id:+r.dataset.id,categoryId:+t.dataset.dropCategory,companyId:t.dataset.dropCompany?+t.dataset.dropCompany:null})});
+     if(!res.ok)throw new Error(res.status);
+     const j=await res.json(); where=j.category;
+     if(j.moved)done.push(r); else delete r.dataset.moved;
+    }
+    const title=r=>r.querySelector('.note-title')?.textContent.trim()??'Not';
+    if(!done.length){if(status)status.textContent=group.length===1?`"${title(group[0])}" zaten "${where}" içinde.`:`Seçili sayfalar zaten "${where}" içinde.`; return;}
+    if(status){status.textContent=done.length===1?`"${title(done[0])}" "${where}" kategorisine taşındı.`:`${done.length} sayfa "${where}" kategorisine taşındı.`; status.closest('[role=status]')?.setAttribute('data-type','S');}
+    group.forEach(r=>r.classList.remove('picked')); showPicks();
+    // Arama sonuçlarında notlar listede kalır, sadece kategorisi değişir; kategori listesinde ise listeden çıkar.
+    if(searching){done.forEach(r=>{const d=r.querySelector('.note-date'); if(d)d.textContent=where; delete r.dataset.moved;}); return;}
+    const open=done.find(r=>r.classList.contains('active')), wasOpen=!!open;
+    // Açık not taşındıysa yerine listede hemen altındaki (yoksa üstündeki) taşınmayan not açılır.
+    const sib=dir=>{let el=open?.[dir]; while(el&&!(el.matches('.note-row[data-id]')&&!done.includes(el)))el=el[dir]; return el;};
+    const nextOpen=open?(sib('nextElementSibling')??sib('previousElementSibling'))?.dataset.id:null;
+    const counts=(id,delta)=>{const c=moveTargets.querySelector(`.category-row[data-drop-category="${id}"]:not(.company-row) .category-row-count`); if(c&&/^\d+$/.test(c.textContent.trim()))c.textContent=+c.textContent.trim()+delta;};
+    counts(t.dataset.dropCategory,done.length); counts(moveTargets.querySelector('.category-row.active:not(.company-row)')?.dataset.dropCategory,-done.length);
+    done.forEach(r=>r.remove());
+    reorderList?.querySelectorAll('.note-group').forEach(g=>{let n=0,el=g.nextElementSibling; while(el&&!el.matches('.note-group')){if(el.matches('.note-row'))n++; el=el.nextElementSibling;} const c=g.querySelector('[data-group-count]'); if(c)c.textContent=n; g.classList.toggle('is-empty',n===0);});
+    if(wasOpen){
+     // Sayfa yeniden açılınca kaydırma konumları (sayfa ve listeler) aynen geri konur (okuma-konum, yukarıda).
+     try{
+      sessionStorage.setItem('tasindi',status?.textContent??'');
+      sessionStorage.setItem('okuma-konum',JSON.stringify({t:Date.now(),y:scrollY,lists:[...document.querySelectorAll('.reading-layout .note-list')].map(l=>l.scrollTop)}));
+     }catch{}
+     const u=new URL(location.href); u.searchParams.delete('edit');
+     if(nextOpen)u.searchParams.set('note',nextOpen); else u.searchParams.delete('note');
+     location.href=u;
+    }
+   }catch{group.forEach(r=>delete r.dataset.moved); alert('Not taşınamadı; sayfa yenilenecek.'); location.reload();}
+  });
+ }
+ // Diğer ekranlarda (alt kategoriler, kod pratiği…) form gönderilip aynı sayfaya dönülünce kaydırma konumu korunur.
+ if(!layout){
+  const PKEY='sayfa-konum';
+  document.addEventListener('submit',e=>{
+   const f=e.target; if(e.defaultPrevented||(f.method||'').toLowerCase()!=='post')return;
+   try{sessionStorage.setItem(PKEY,JSON.stringify({t:Date.now(),path:location.pathname,y:scrollY}));}catch{}
+  });
+  try{
+   const s=JSON.parse(sessionStorage.getItem(PKEY)||'null'); sessionStorage.removeItem(PKEY);
+   // Sonuca bağlantı (#sonuc gibi) varsa tarayıcı oraya gider; yoksa eski konuma dönülür.
+   if(s&&Date.now()-s.t<15000&&s.path===location.pathname&&!location.hash)scrollTo({top:s.y,behavior:'instant'});
+  }catch{}
+ }
  const reorderList=document.querySelector('.note-list[data-reorder="true"]');
+ // Okuma ekranında sayfa sürüklenirken liste kenarına yaklaşınca liste kendi içinde kayar (sıralama/alt kategoriye taşıma için).
+ if(reorderList){
+  let noteDrag=false;
+  document.addEventListener('dragstart',e=>{noteDrag=!!e.target.closest?.('.note-row');},true);
+  document.addEventListener('dragend',()=>{noteDrag=false; dragScroll.stop();},true);
+  document.addEventListener('drop',()=>dragScroll.stop(),true);
+  document.addEventListener('dragover',e=>{
+   if(!noteDrag)return;
+   const r=reorderList.getBoundingClientRect();
+   if(e.clientX<r.left||e.clientX>r.right){dragScroll.stop(); return;}
+   dragScroll.update(reorderList,e.clientY,r.top,r.bottom);
+  });
+ }
+ // Alt kategori grupları açılıp kapanır: başlığa tıkla. Kapalı gruplar bu tarayıcıda kategori bazında hatırlanır;
+ // açık olan notun grubu her zaman açık gelir. Kapalı grubun başlığına sürüklenen sayfa da o gruba geçer (gizli kalır).
+ const GKEY='kapali-gruplar', gcat=new URLSearchParams(location.search).get('category')??'';
+ const closedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem(GKEY)||'[]'));}catch{return new Set();}};
+ const applyGroups=()=>{
+  for(const g of reorderList?.querySelectorAll('.note-group')??[]){
+   const closed=g.classList.contains('collapsed');
+   g.querySelector('[data-group-toggle]')?.setAttribute('aria-expanded',String(!closed));
+   let el=g.nextElementSibling; while(el&&!el.matches('.note-group')){if(el.matches('.note-row'))el.hidden=closed&&!el.classList.contains('dragging'); el=el.nextElementSibling;}
+  }
+ };
+ if(reorderList){
+  const closed=closedSet();
+  for(const g of reorderList.querySelectorAll('.note-group')){
+   let el=g.nextElementSibling, hasActive=false; while(el&&!el.matches('.note-group')){if(el.matches('.note-row.active'))hasActive=true; el=el.nextElementSibling;}
+   if(closed.has(gcat+':'+g.dataset.sub)&&!hasActive)g.classList.add('collapsed');
+  }
+  applyGroups();
+  reorderList.addEventListener('click',e=>{
+   const btn=e.target.closest('[data-group-toggle]'); if(!btn)return;
+   const g=btn.closest('.note-group'); g.classList.toggle('collapsed'); applyGroups();
+   const set=closedSet(), key=gcat+':'+g.dataset.sub;
+   if(g.classList.contains('collapsed'))set.add(key); else set.delete(key);
+   try{localStorage.setItem(GKEY,JSON.stringify([...set]));}catch{}
+  });
+ }
  if(reorderList){
   let dragged=null, before=null, beforeGroup=null;
   const ids=()=>[...reorderList.querySelectorAll('.note-row')].map(r=>+r.dataset.id);
@@ -130,9 +279,13 @@ document.addEventListener('DOMContentLoaded',()=>{
    let n=0, el=g.nextElementSibling; while(el&&!el.matches('.note-group')){if(el.matches('.note-row'))n++; el=el.nextElementSibling;}
    const c=g.querySelector('[data-group-count]'); if(c)c.textContent=n; g.classList.toggle('is-empty',n===0);
   });
+  let carried=[]; // dragged ile birlikte taşınan diğer seçili sayfalar (listedeki sırayla)
   reorderList.addEventListener('dragstart',e=>{
    dragged=e.target.closest('.note-row'); if(!dragged)return;
    before=ids().join(); beforeGroup=groupOf(dragged); dragged.classList.add('dragging');
+   carried=dragged.classList.contains('picked')?picks():[dragged];
+   carried.forEach(r=>r.classList.add('dragging'));
+   if(carried.length>1){const g=document.createElement('div'); g.className='subcat-ghost'; g.textContent=`${carried.length} sayfa`; document.body.append(g); e.dataTransfer.setDragImage(g,16,16); setTimeout(()=>g.remove(),0);}
    e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain',dragged.dataset.id);
   });
   reorderList.addEventListener('dragover',e=>{
@@ -145,13 +298,20 @@ document.addEventListener('DOMContentLoaded',()=>{
   reorderList.addEventListener('drop',e=>e.preventDefault());
   reorderList.addEventListener('dragend',async()=>{
    if(!dragged)return; const row=dragged; row.classList.remove('dragging'); dragged=null;
-   const order=ids(), group=groupOf(row); if(order.join()===before&&group===beforeGroup)return;
+   const group=carried; carried=[]; group.forEach(r=>r.classList.remove('dragging'));
+   if(row.dataset.moved){applyGroups(); return;} // soldaki bir kategoriye taşındı (yukarıda): sıralama kaydedilmez
+   // Seçili sayfalar bırakılan sayfanın yerine, listedeki sıralarıyla toplanır.
+   if(group.length>1){const i=group.indexOf(row); for(const r of group.slice(0,i))row.before(r); let ref=row; for(const r of group.slice(i+1)){ref.after(r); ref=r;}}
+   applyGroups(); // kapalı bir gruba bırakılan sayfa gizlenir
+   const order=ids(), sub=groupOf(row);
+   if(order.join()===before&&sub===beforeGroup&&group.length===1)return;
    const token=reorderList.querySelector('input[name="__RequestVerificationToken"]')?.value;
    try{
-    if(group!==beforeGroup){
-     const m=await fetch('/Subcategories/Move',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify({id:+row.dataset.id,subcategoryId:group?+group:null})});
+    if(reorderList.querySelector('.note-group')){
+     const m=await fetch('/Subcategories/MoveMany',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify({ids:group.map(r=>+r.dataset.id),subcategoryId:sub?+sub:null})});
      if(!m.ok)throw new Error(); recount();
     }
+    if(group.length>1){group.forEach(r=>r.classList.remove('picked')); showPicks(); const st=document.querySelector('[data-status-text]'); if(st)st.textContent=`${group.length} sayfa taşındı.`;}
     const r=await fetch('/Notes/Reorder',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify(order)});
     if(!r.ok)throw new Error();
    }catch{alert('Sıralama kaydedilemedi; sayfa yenilenecek.');location.reload();}
@@ -306,6 +466,129 @@ document.addEventListener('DOMContentLoaded',()=>{
   categorySelect.addEventListener('change',sync); sync();
  }
  // Alt kategori seçimi: sadece seçili kategorinin alt kategorileri görünür; hiç yoksa alan gizlenir.
+ // Alt kategoriler ekranı: sağdaki notlar soldaki alt kategorinin (ya da Genel'in) üstüne sürüklenip bırakılınca
+ // (ya da seçim kutusundan seçilince) hemen o alt kategoriye kaydedilir; sayılar canlı güncellenir.
+ // Çoklu seçim: satıra tıkla (kutucuk işaretlenir), Shift+tık aralık seçer, Esc seçimi kaldırır; seçili bir satır
+ // sürüklenince seçili notların hepsi birlikte taşınır.
+ // Alt kategori adları, yenisi ve silme ise yine "Kaydet" ile yazılır; kaydedilmeden çıkılırsa tarayıcı uyarır.
+ // Sürüklerken kenara yaklaşınca otomatik kaydırma (orta hız): kenara ne kadar yakınsa o kadar hızlı, en çok ~12 px/kare.
+ const dragScroll=(()=>{
+  const EDGE=90, MAX=12; let raf=0, speed=0, box=window;
+  const step=()=>{if(!speed){raf=0;return;} if(box===window)scrollBy(0,speed); else box.scrollTop+=speed; raf=requestAnimationFrame(step);};
+  return {
+   update(container,y,top,bottom){
+    box=container;
+    const near=d=>Math.ceil(MAX*(1-Math.max(d,0)/EDGE));
+    speed=bottom-y<EDGE?near(bottom-y):y-top<EDGE?-near(y-top):0;
+    if(speed&&!raf)raf=requestAnimationFrame(step);
+   },
+   stop(){speed=0;}
+  };
+ })();
+ const scForm=document.querySelector('.subcat-form');
+ if(scForm){
+  const rows=[...scForm.querySelectorAll('[data-note-row]')];
+  const titleOf=r=>r.querySelector('.subcat-title')?.textContent.trim()??'';
+  const sync=()=>{
+   const n={};
+   for(const r of rows){const sel=r.querySelector('select'); n[sel.value]=(n[sel.value]||0)+1;}
+   scForm.querySelectorAll('[data-sub-count]').forEach(c=>{c.textContent=n[c.dataset.subCount]||0;});
+  };
+  const status=document.querySelector('[data-status-text]');
+  const say=(text,type)=>{if(status){status.textContent=text; status.closest('[role=status]')?.setAttribute('data-type',type);}};
+  const token=scForm.querySelector('input[name="__RequestVerificationToken"]').value;
+
+  // ----- seçim -----
+  const info=scForm.querySelector('[data-pick-info]');
+  const picked=()=>rows.filter(r=>r.classList.contains('picked'));
+  const setPick=(r,on)=>{r.classList.toggle('picked',on); r.querySelector('[data-pick]').checked=on;};
+  const showInfo=()=>{const n=picked().length; if(!info)return; info.hidden=n===0; info.querySelector('[data-pick-count]').textContent=n;};
+  const clearPicks=()=>{rows.forEach(r=>setPick(r,false)); showInfo();};
+  let last=null;
+  scForm.addEventListener('click',e=>{
+   if(e.target.closest('[data-pick-clear]')){clearPicks(); return;}
+   const row=e.target.closest('[data-note-row]'); if(!row||e.target.closest('select'))return;
+   const box=e.target.closest('[data-pick]');
+   if(e.shiftKey&&last&&last!==row){
+    const a=rows.indexOf(last), b=rows.indexOf(row);
+    for(let i=Math.min(a,b);i<=Math.max(a,b);i++)setPick(rows[i],true);
+    getSelection()?.removeAllRanges();
+   } else setPick(row,box?box.checked:!row.classList.contains('picked'));
+   last=row; showInfo();
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picked().length&&!e.target.closest?.('input[type="text"],input:not([type]),textarea'))clearPicks();});
+
+  // ----- kayıt -----
+  // Notları seçilen alt kategoriye tek istekte kaydeder; olmazsa seçimleri eski hâline döner.
+  const place=async(group,value)=>{
+   const moving=[];
+   for(const row of group){
+    const sel=row.querySelector('select'), before=[...sel.options].find(o=>o.defaultSelected)??sel.options[0];
+    sel.value=value;
+    if(sel.selectedOptions[0]!==before)moving.push({row,sel,before,opt:sel.selectedOptions[0]});
+   }
+   if(!moving.length)return;
+   sync(); moving.forEach(m=>m.row.classList.add('changed'));
+   const name=moving[0].opt.textContent.trim();
+   try{
+    const res=await fetch('/Subcategories/MoveMany',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},
+     body:JSON.stringify({ids:moving.map(m=>+m.row.querySelector('input[name="noteId"]').value),subcategoryId:value?+value.slice(3):null})});
+    if(!res.ok)throw new Error(res.status);
+    for(const m of moving){m.before.defaultSelected=false; m.opt.defaultSelected=true;}
+    say(moving.length===1?`"${titleOf(moving[0].row)}" → ${name} kaydedildi.`:`${moving.length} not → ${name} kaydedildi.`,'S');
+    setTimeout(()=>moving.forEach(m=>m.row.classList.remove('changed')),900);
+   }catch{
+    for(const m of moving){m.sel.value=m.before.value; m.row.classList.remove('changed');}
+    sync(); say('Kaydedilemedi; tekrar dene.','E');
+   }
+  };
+
+  // Kaydedilmemiş ad değişikliği / yeni alt kategori / silme işareti varken sayfadan çıkılırsa uyar.
+  const dirty=()=>[...scForm.querySelectorAll('input[name="subName"],input[name="newName"]')].some(i=>i.value!==i.defaultValue)
+   ||[...scForm.querySelectorAll('input[name="subDelete"]')].some(c=>c.checked);
+  let submitting=false;
+  scForm.addEventListener('submit',()=>{submitting=true;});
+  addEventListener('beforeunload',e=>{if(!submitting&&dirty()){e.preventDefault(); e.returnValue='';}});
+
+  // ----- sürükle-bırak -----
+  let dragging=null;
+  const clear=()=>scForm.querySelectorAll('.drop-over').forEach(x=>x.classList.remove('drop-over'));
+  scForm.addEventListener('dragstart',e=>{
+   const row=e.target.closest?.('[data-note-row]'); if(!row)return;
+   // Seçili olmayan satır sürüklenirse sadece o taşınır (seçim bozulmaz).
+   dragging=row.classList.contains('picked')?picked():[row];
+   dragging.forEach(r=>r.classList.add('dragging')); scForm.classList.add('is-dragging');
+   e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain',dragging.map(titleOf).join('\n'));
+   if(dragging.length>1){
+    const ghost=document.createElement('div'); ghost.className='subcat-ghost'; ghost.textContent=`${dragging.length} not`;
+    document.body.append(ghost); e.dataTransfer.setDragImage(ghost,16,16); setTimeout(()=>ghost.remove(),0);
+   }
+  });
+  scForm.addEventListener('dragend',()=>{dragging?.forEach(r=>r.classList.remove('dragging')); dragging=null; scForm.classList.remove('is-dragging'); clear(); dragScroll.stop();});
+  // Sayfa kaydırması: üstte başlık çubuğunun, altta Kaydet çubuğunun hizasına yaklaşınca.
+  document.addEventListener('dragover',e=>{
+   if(!dragging)return;
+   const top=document.querySelector('header')?.getBoundingClientRect().bottom??0;
+   const bottom=scForm.querySelector('.subcat-actions')?.getBoundingClientRect().top??innerHeight;
+   dragScroll.update(window,e.clientY,top,Math.min(bottom,innerHeight));
+  });
+  document.addEventListener('drop',()=>dragScroll.stop());
+  scForm.addEventListener('dragover',e=>{
+   const t=dragging&&e.target.closest?.('[data-drop-sub]'); if(!t)return;
+   e.preventDefault(); e.dataTransfer.dropEffect='move';
+   if(!t.classList.contains('drop-over')){clear(); t.classList.add('drop-over');}
+  });
+  scForm.addEventListener('dragleave',e=>{const t=e.target.closest?.('[data-drop-sub]'); if(t&&!t.contains(e.relatedTarget))t.classList.remove('drop-over');});
+  scForm.addEventListener('drop',e=>{
+   const t=dragging&&e.target.closest?.('[data-drop-sub]'); if(!t)return;
+   e.preventDefault(); clear();
+   const group=dragging; place(group,t.dataset.dropSub); if(group.length>1)clearPicks();
+  });
+  scForm.addEventListener('change',e=>{
+   if(e.target.closest('[data-pick]'))return;
+   const row=e.target.closest('[data-note-row]'); if(row&&e.target.matches('select'))place([row],e.target.value);
+  });
+ }
  const subField=document.querySelector('[data-subcategory-field]');
  if(categorySelect&&subField){
   const subSelect=subField.querySelector('select');

@@ -701,6 +701,8 @@ mark { background: var(--mark-bg); color: var(--mark-text); border-radius: 2px; 
 .reorder-hint { padding: 8px 16px 0; font-size: 12.5px; color: var(--muted); }
 .note-list[data-reorder="true"] .note-row { cursor: grab; }
 .note-row.dragging { opacity: .45; outline: 1px dashed var(--accent); }
+/* Sürüklenen not bir kategorinin üstündeyken: bırakınca oraya taşınır. */
+.category-row.drop-over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; color: var(--text-strong); }
 
 /* Projeler > firmalar */
 .company-row { margin-left: 12px; font-size: 13.5px; }
@@ -746,10 +748,12 @@ mark { background: var(--mark-bg); color: var(--mark-text); border-radius: 2px; 
 .doc-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; font-size: 14px; }
 .doc-kicker { font-size: 13px; font-weight: 650; color: var(--muted); }
 .doc-top a { color: var(--accent); font-weight: 600; }
-.doc-title { font-size: clamp(1.6rem, 1.2rem + 1.3vw, 2.4rem); font-weight: 720; letter-spacing: -.03em; color: var(--text-strong); margin: 0 0 10px; max-width: 30ch; }
+.doc-title { font-size: clamp(1.6rem, 1.2rem + 1.3vw, 2.4rem); font-weight: 720; letter-spacing: -.03em; color: var(--text-strong); margin: 0 0 10px; max-width: 30ch; overflow-wrap: anywhere; } /* boşluksuz uzun başlık (ör. CS_BI_BOM_CREATE_BATCH_INPUT1) kutudan taşmasın */
 .doc-date { font-family: var(--f-mono); font-size: 12px; color: var(--muted); margin-bottom: 28px; }
 .doc-body { max-width: 74ch; font-size: 16px; line-height: 1.7; color: var(--text); overflow-wrap: anywhere; }
 .note-document > h3, .doc-markable > h3 { margin: 40px 0 14px; font-size: 1rem; }
+/* Açıklaması boş (sadece kod) not: başlığın üstünde boşluk kalmaz. */
+.doc-body:not(:has(*)) + h3 { margin-top: 0 !important; }
 .doc-code {
     max-width: 100%;
     margin: 0;
@@ -1407,7 +1411,32 @@ main.wrap.wide { container-type: inline-size; }
 .note-group.is-empty { color: var(--muted); }
 .note-group.is-empty::after { content: "boş"; margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
 .note-group.is-empty b { display: none; }
+/* Açılır/kapanır grup: başlığın tamamı düğme; kapalıyken ok sağa döner, sayfaları gizlenir. */
+.note-group-toggle { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: none; }
+.note-group-toggle:hover, .note-group-toggle:focus { background: none; color: var(--accent); }
+.note-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.note-group-chev { display: inline-block; width: 12px; color: var(--muted); font-size: 11px; transition: transform .15s var(--ease); }
+.note-group.collapsed .note-group-chev { transform: rotate(-90deg); }
+.note-group.collapsed { border-bottom-color: transparent; }
+.note-list .note-row[hidden] { display: none !important; }
+/* Listedeki satırlar sıkışmasın: uzun (iki-üç satırlık) kategori adları üst üste binmesin, liste kaysın. */
+.note-list > * { flex-shrink: 0; }
+/* Sayfa listesinde çoklu seçim (Shift/Ctrl+tık) */
+.note-row.picked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.pick-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent-soft); font-size: 12.5px; }
+.pick-info[hidden] { display: none; }
+.pick-info b { color: var(--accent); font-family: var(--f-mono); }
+.pick-info .link-button { padding: 0; min-height: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
 .reorder-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+/* Firma ayarları › dışa aktar ve sayfalarıyla sil */
+.company-archive { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; padding: 10px 0; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
+.company-archive .muted { margin: 0; font-size: 12px; }
+.company-export { font-weight: 600; color: var(--accent); text-decoration: none; }
+.company-export:hover { text-decoration: underline; text-underline-offset: 3px; }
+.company-purge { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.company-purge label { margin: 0; font-size: 12.5px; font-weight: 500; }
+.company-purge input { padding: 6px 8px; font-size: 13px; }
+.company-purge .danger-link { align-self: flex-start; }
 .subcat-link { display: inline-flex; align-items: center; min-height: 28px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .subcat-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .subcategory-field:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
@@ -1430,7 +1459,24 @@ main.wrap.wide { container-type: inline-size; }
 .subcat-table { margin: 0; padding: 0; list-style: none; }
 .subcat-table li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 230px); align-items: center; gap: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border-soft); }
 .subcat-table label { margin: 0 !important; font-size: 14px !important; font-weight: 500 !important; overflow-wrap: anywhere; }
+.subcat-pickcell { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-strong); overflow-wrap: anywhere; cursor: pointer; user-select: none; }
+.subcat-pickcell .subcat-grip { margin: 0; }
+.subcat-pick { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.subcat-table li.picked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.subcat-pick-info { margin-left: auto; margin-right: 14px; font-size: 13px; color: var(--text); }
+.subcat-pick-info b { color: var(--accent); font-family: var(--f-mono); }
+.subcat-pick-info .link-button { margin-left: 6px; padding: 0; min-height: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
+/* Çoklu sürüklemede imlecin yanında görünen "N not" rozeti (ekran dışında çizilir). */
+.subcat-ghost { position: fixed; top: -100px; left: -100px; padding: 6px 12px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; }
 .subcat-table select { padding: 6px 8px; font-size: 13.5px; }
+/* Sürükle-bırak: not satırı tutulur, soldaki alt kategori satırına bırakılır; yeri değişen (kaydedilmemiş) satır işaretlenir. */
+.subcat-table li[draggable="true"] { cursor: grab; border-radius: 4px; }
+.subcat-table li.dragging { opacity: .45; outline: 1px dashed var(--accent); }
+.subcat-table li.changed { background: var(--accent-soft); transition: background .4s; }
+.subcat-grip { margin-right: 8px; color: var(--muted); }
+.subcat-row[data-drop-sub] { padding: 0 6px; border-radius: 4px; transition: background .12s; }
+.subcat-row.drop-over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; }
+.subcat-form.is-dragging .subcat-row[data-drop-sub]:not(.drop-over) { outline: 1px dashed var(--border); outline-offset: -1px; }
 .subcat-actions { position: sticky; bottom: calc(var(--status-h) + 8px); z-index: 2; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px var(--shadow); }
 @media (max-width: 860px) {
     .subcat-grid { grid-template-columns: 1fr; }
