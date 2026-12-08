@@ -66,18 +66,22 @@ Not gövdesinde ```` ``` ```` satırları arası kod bloğu, tek başına `[resi
 
 - Not ekleme, düzenleme, silme (onaylı), listeleme ve detay görüntüleme
 - Üç kolonlu okuma ekranı (kategoriler, sayfalar, not); düzenleme ve yeni not sağ panelde açılır (bir kategori/firmadayken "+ Yeni Not" o kategori ve firma seçili gelir)
+- Tablo yapıştırma: Gemini'den, web sayfasından ya da Excel'den kopyalanan tablo açıklama kutusunda `| a | b |` satırlarına çevrilir, okurken tablo olarak görünür (elle de yazılabilir: ilk satır başlık, ikinci satır `|---|---|`); tablo açıklama kutusunun içinde de gerçek tablo olarak durur: hücreler yerinde düzenlenir (Enter alt hücre, Tab sonraki hücre), tablonun üstündeki düğmelerle satır/sütun eklenir-silinir, tablo yazıya çevrilir ya da silinir
 - Açıklama boş bırakılabilir: not sadece kod bloğundan (ya da resimden) oluşabilir
 - Notlara resim: "Resim ekle" ile seç, ekran görüntüsünü açıklama kutusuna yapıştır (Ctrl+V) veya sürükle-bırak; resim imlecin olduğu yere `[resim:N]` satırı olarak girer. Düzenlemede resimler önizlenir ve silinebilir (PNG/JPEG/GIF/WEBP/BMP, en fazla 10 MB)
 - Etiketler isteğe bağlı: metinde geçmeyen ama aramak isteyeceğin anahtarlar için (program/Tcode adı, proje, modül). Aramada etiket eşleşmesi metinden önde sıralanır ve arama sonuçlarında etiket filtresi olur
-- Projeler kategorisinde firmalara göre gruplama
-- Proje canlıya geçince: Projeler › firma › Firma ayarları › **Sayfaları dışa aktar (ZIP)** (sayfalar, resimler, kodlar ve ipuçları; uygulama olmadan tarayıcıda açılır + `notlar.json`). Sonra **Firmayı sayfalarıyla sil** (firma adını yazarak onaylanır)
+- Projeler kategorisinde firmalar sayfa listesinde açılır-kapanır gruplardır (başta kapalı, firmaya tıklayınca sayfaları açılır; açılanlar hatırlanır). Firmanın yanındaki ⚙ ayarlarını (ad, ZIP, silme) açar; bir sayfayı başka firmanın başlığına sürükleyince o firmaya geçer. Yeni firma da bu listenin üstünden eklenir
+- Proje canlıya geçince: Projeler › firmanın ⚙ simgesi › ayarlar › **Sayfaları dışa aktar (ZIP)** (sayfalar, resimler, kodlar ve ipuçları; uygulama olmadan tarayıcıda açılır + `notlar.json`). Sonra **Firmayı sayfalarıyla sil** (firma adını yazarak onaylanır)
 - Sayfa listesinde çoklu seçim: Shift+tık aralık, Ctrl+tık tek tek; seçililerden biri sürüklenince hepsi birlikte sıralanır, alt kategoriye ya da soldaki kategoriye taşınır (Esc: seçimi kaldır)
-- Sayfaları sürükle-bırak ile sıralama; bir sayfayı soldaki kategorilerden birinin (Projeler'de bir firmanın) üstüne bırakınca oraya taşınır, ekran olduğu yerde kalır. "Alt kategoriler" ekranında notlar soldaki alt kategorinin üstüne sürüklenip bırakılarak yerleştirilir; satırlara tıklayıp (Shift+tık aralık) birden çok not birlikte sürüklenebilir (hemen kaydedilir; alt kategori adı/yenisi/silme Kaydet ile). Sayfa listesindeki alt kategori grupları başlığa tıklanınca açılıp kapanır; kapalı gruplar tarayıcıda hatırlanır, açık notun grubu hep açık gelir
+- Sayfaları sürükle-bırak ile sıralama; bir sayfayı soldaki kategorilerden birinin üstüne bırakınca oraya taşınır, ekran olduğu yerde kalır. "Alt kategoriler" ekranında notlar soldaki alt kategorinin üstüne sürüklenip bırakılarak yerleştirilir; satırlara tıklayıp (Shift+tık aralık) birden çok not birlikte sürüklenebilir (hemen kaydedilir; alt kategori adı/yenisi/silme Kaydet ile). Sayfa listesindeki alt kategori grupları başlığa tıklanınca açılıp kapanır; kapalı gruplar tarayıcıda hatırlanır, açık notun grubu hep açık gelir
 - OneNote'tan resimleriyle aktarım; resimlerdeki yazıda (OCR) arama
 - Açık / koyu tema
 - 10 ABAP kategorisi + SAP BTP + Projeler
 - Teknik sembolleri de (`?=`, `VALUE #(`) arayan arama: en ilgili sonuç üstte (başlık > etiket > kod > metin > resimdeki yazı), her sonuçta vurgulu pasaj, kategori ve etiket filtreleri; açılan notta eşleşmeler işaretlenir
-- Fosforlu kalem: notta, düzenleme kutularında, yapışkan notlarda ve ipuçlarında metni fareyle seçince balon çıkar; sarı (`⟦ ⟧`) ya da kırmızı (`⟪ ⟫`) vurgu eklenir, "Kaldır" ile silinir
+- Fosforlu kalem: notta, düzenleme kutularında, yapışkan notlarda ve ipuçlarında metni fareyle seçince balon çıkar; sarı (`⟦ ⟧`), kırmızı (`⟪ ⟫`) vurgu ya da alt çizgi (`⟬ ⟭`; editörde Ctrl+U, okurken U) eklenir, "Kaldır" ile silinir
+- Yapışkan notlar sütunu: açık notun ipuçları yapışkan notların altında durur; kenarı sürüklenerek genişlik ayarlanır (çift tık varsayılan 288 px), ⇄ ile sola/sağa alınır
+- Sayfa düzeni: okuma ekranındaki sütunlar (Kategoriler, Sayfalar, not) üstteki ⠿ tutamaçla sürüklenip yer değiştirir, kenarlarından genişletilir; düzen tarayıcıda hatırlanır (⠿ çift tık: sıfırla)
+- Tablo sütun genişliği: açıklama kutusundaki tabloda iki sütunun arasındaki çizgi sürüklenir (çift tık: eşitle); genişlik `|---|` satırındaki tire sayısıyla saklanır, okurken de öyle görünür
 - Arama kabul testi: uygulama açıkken `powershell -ExecutionPolicy Bypass -File scripts\Test-Search.ps1` → `tests/arama-testleri.json`'daki sorgularda beklenen not ilk 5'te mi ölçer
 - Etiketler ve kaynaklar ayrı tablolarda: bir etiket birçok notta kullanılır; kaynak OneNote bölümü (`OneNote: defter › bölüm`), dosya adı veya web adresidir, formda metin olarak girilir. `https://...` ya da `www.` ile başlayan kaynak notta tıklanabilir link olur (yeni sekmede açılır)
 - 📌 Yapışkan Notlar: OneNote'taki gibi her sayfanın sağında, üst menünün altında sabit bir sütun (kartlarda renkli üst şerit; renk noktaları kartın üstüne gelince görünür); ABAP notlarından ayrı, aktivite ve yapılacak notları için. Yazdıkça kaydedilir; 6 renk, ✓ tamamlandı (sona iner), ⠿ ile sürükleyip sıralama. ⇥ ile kapatılır (kenarda 📌 sekmesi kalır, seçim hatırlanır); 1200 pikselden dar ekranda kapalı başlar, 📌 ile içeriğin üstüne açılır. Notlar veritabanında durur, yedekle diğer bilgisayara da geçer
@@ -169,7 +173,7 @@ Açık olsa bile tam aktarım (`--import-onenote --apply`, veritabanını silip 
 | Sources | Kaynaklar: OneNote defter + bölüm, dosya adı veya web adresi |
 | NoteSources | Not–kaynak bağlantısı: bir notun birden çok kaynağı, her biri sırası ve sayfa numarasıyla |
 | NoteImages | Resimler ve resimlerden okunan yazı (OCR) |
-| NoteTips | Nota özel ipuçları (okuma/düzenleme ekranında notun sağındaki sütun) |
+| NoteTips | Nota özel ipuçları (okuma/düzenleme ekranında sağdaki yapışkan notlar sütununda, notların altında) |
 | PracticeProgress | Kod pratiği: problem başına yazılan kod, durum (taslak / gönderildi / çözüldü / çözülemedi), deneme sayısı |
 | QuizDays / QuizQuestions | Eski quiz sayfasının verileri (sayfa kaldırıldı, veriler duruyor) |
 | NoteReviews | Her notun aralıklı tekrar kutusu ve sonraki tekrar tarihi |

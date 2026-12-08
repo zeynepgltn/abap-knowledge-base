@@ -85,11 +85,15 @@ public static partial class CompanyExport {
 
  private static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
 
- // Vurgular (⟦sarı⟧, ⟪kırmızı⟫) <mark> olur.
+ // Vurgular (⟦sarı⟧, ⟪kırmızı⟫) <mark>, ⟬altı çizili⟭ <u> olur.
  private static string Runs(string text) {
   var sb = new StringBuilder();
   foreach (var (t, color) in NoteBody.Runs(text))
-   sb.Append(color == NoteBody.NoColor ? H(t) : $"<mark class=\"{(color == NoteBody.Red ? "red" : "yellow")}\">{H(t)}</mark>");
+   sb.Append(color switch {
+    NoteBody.NoColor => H(t),
+    NoteBody.Underline => $"<u>{H(t)}</u>",
+    _ => $"<mark class=\"{(color == NoteBody.Red ? "red" : "yellow")}\">{H(t)}</mark>"
+   });
   return sb.ToString();
  }
 
@@ -108,6 +112,7 @@ public static partial class CompanyExport {
   mark.yellow { background:#ffe58a; color:#1d2330; } mark.red { background:#ffb4ab; color:#1d2330; }
   ul.list { padding-left: 20px; } ul.list li { margin: 4px 0; }
   .meta { border-top:1px solid var(--line); margin-top: 32px; padding-top: 12px; font-size: 14px; }
+  table { border-collapse: collapse; margin: 16px 0; font-size: 14.5px; } th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; } th { font-weight: 700; }
   .group { margin-top: 28px; font-weight: 700; border-bottom:1px solid var(--line); padding-bottom:4px; }
   """;
 
@@ -125,6 +130,16 @@ public static partial class CompanyExport {
       sb.Append($"<figure><img src=\"../{src}\" alt=\"Resim {seg.ImageOrder}\"{(seg.Width is { } w ? $" style=\"width:{w}%\"" : "")}></figure>");
      else sb.Append($"<p class=\"muted\">[resim {seg.ImageOrder} bulunamadı]</p>");
      break;
+    case NoteBody.Kind.Table: {
+     var (rows, header, widths) = NoteBody.TableRows(seg.Text);
+     sb.Append(widths is null ? "<table>" : "<table style=\"width:100%;table-layout:fixed\"><colgroup>" +
+      string.Concat(widths.Select(w => $"<col style=\"width:{w.ToString(System.Globalization.CultureInfo.InvariantCulture)}%\">")) + "</colgroup>");
+     for (var i = 0; i < rows.Count; i++) {
+      var tag = header && i == 0 ? "th" : "td";
+      sb.Append("<tr>"); foreach (var c in rows[i]) sb.Append($"<{tag}>{Runs(c)}</{tag}>"); sb.Append("</tr>");
+     }
+     sb.Append("</table>"); break;
+    }
     default: sb.Append($"<div class=\"text\">{Runs(seg.Text)}</div>"); break;
    }
   }

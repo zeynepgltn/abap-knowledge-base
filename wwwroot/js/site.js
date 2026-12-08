@@ -19,9 +19,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   const field=visibleOkcode(); if(!field)return;
   e.preventDefault(); field.focus(); field.select();
  });
- // Kısayollar: Ctrl+D notu düzenlemeye açar, Ctrl+S düzenlenen notu kaydeder (kaydedince okuma ekranına dönülür), Ctrl+H editörde vurgular.
+ // Kısayollar: Ctrl+D notu düzenlemeye açar, Ctrl+S düzenlenen notu kaydeder (kaydedince okuma ekranına dönülür), Ctrl+H editörde vurgular, Ctrl+U altını çizer.
  document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='h'&&e.target.matches?.('textarea[data-hl-field]')){e.preventDefault(); window.abapHL?.markTextarea(e.target,'yellow'); return;}
+  // Ctrl+U: editörde seçili metnin altını çizer (tarayıcının "kaynağı göster"i yerine).
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='u'&&e.target.matches?.('textarea[data-hl-field]')){e.preventDefault(); window.abapHL?.markTextarea(e.target,'underline'); return;}
   if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat)return;
   const key=e.key.toLowerCase();
   if(key==='d'){
@@ -80,7 +82,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const editBody=layout.querySelector('.inline-edit textarea[name="Body"]');
   if(editBody){
    const form=editBody.form;
-   const keep=()=>store({read:editBody.selectionStart});
+   const keep=()=>store({read:bodyEditor(editBody).offset()});
    form.addEventListener('submit',keep);
    form.querySelector('.actions a[href]')?.addEventListener('click',keep);
   }
@@ -95,13 +97,13 @@ document.addEventListener('DOMContentLoaded',()=>{
    scrollTo({top:stacked||saved.y>docTop?docTop:saved.y,behavior:'instant'});
    // Düzenle: imleç okunan satıra konur, kutu o satır en üstte görünecek şekilde kaydırılır.
    if(editBody&&typeof saved.edit==='number'){
-    const text=editBody.value, pos=Math.min(saved.edit,text.length);
-    editBody.value=text.slice(0,pos); const h=editBody.scrollHeight; editBody.value=text;
-    editBody.focus({preventScroll:true}); editBody.setSelectionRange(pos,pos);
-    const line=parseFloat(getComputedStyle(editBody).lineHeight)||20;
-    editBody.scrollTop=Math.max(0,h-line*2);
-    const er=editBody.getBoundingClientRect();
-    if(er.top<header()||er.top>innerHeight*0.5)scrollTo({top:er.top+scrollY-header()-60,behavior:'instant'});
+    // Kutu içeriği kadar uzar: imlecin satırı ekranın üst kısmına getirilir.
+    const at=bodyEditor(editBody).focusAt(Math.min(saved.edit,editBody.value.length));
+    if(at){
+     const line=parseFloat(getComputedStyle(at.el).lineHeight)||20;
+     const y=at.el.getBoundingClientRect().top+scrollY+at.y-line*2;
+     scrollTo({top:Math.max(0,y-header()-60),behavior:'instant'});
+    }
    }
    // Kaydet/Vazgeç sonrası: düzenlenen yeri içeren parça ekranın üstüne getirilir.
    if(!editBody&&typeof saved.read==='number'){
@@ -248,6 +250,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  // açık olan notun grubu her zaman açık gelir. Kapalı grubun başlığına sürüklenen sayfa da o gruba geçer (gizli kalır).
  const GKEY='kapali-gruplar', gcat=new URLSearchParams(location.search).get('category')??'';
  const closedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem(GKEY)||'[]'));}catch{return new Set();}};
+ const OKEY='acik-firmalar', openSet=()=>{try{return new Set(JSON.parse(localStorage.getItem(OKEY)||'[]'));}catch{return new Set();}};
  const applyGroups=()=>{
   for(const g of reorderList?.querySelectorAll('.note-group')??[]){
    const closed=g.classList.contains('collapsed');
@@ -256,16 +259,25 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
  };
  if(reorderList){
-  const closed=closedSet();
+  const closed=closedSet(), opened=openSet();
   for(const g of reorderList.querySelectorAll('.note-group')){
    let el=g.nextElementSibling, hasActive=false; while(el&&!el.matches('.note-group')){if(el.matches('.note-row.active'))hasActive=true; el=el.nextElementSibling;}
-   if(closed.has(gcat+':'+g.dataset.sub)&&!hasActive)g.classList.add('collapsed');
+   const key=gcat+':'+g.dataset.sub;
+   // Projeler'deki firma grupları başta kapalıdır (açılanlar hatırlanır); açık notun ve ⚙ ile seçilen firmanın grubu açık gelir.
+   if(g.classList.contains('company-group')){if(!opened.has(key)&&!hasActive&&!g.classList.contains('is-current'))g.classList.add('collapsed');}
+   else if(closed.has(key)&&!hasActive)g.classList.add('collapsed');
   }
   applyGroups();
   reorderList.addEventListener('click',e=>{
    const btn=e.target.closest('[data-group-toggle]'); if(!btn)return;
    const g=btn.closest('.note-group'); g.classList.toggle('collapsed'); applyGroups();
-   const set=closedSet(), key=gcat+':'+g.dataset.sub;
+   const key=gcat+':'+g.dataset.sub;
+   if(g.classList.contains('company-group')){
+    const set=openSet(); if(g.classList.contains('collapsed'))set.delete(key); else set.add(key);
+    try{localStorage.setItem(OKEY,JSON.stringify([...set]));}catch{}
+    return;
+   }
+   const set=closedSet();
    if(g.classList.contains('collapsed'))set.add(key); else set.delete(key);
    try{localStorage.setItem(GKEY,JSON.stringify([...set]));}catch{}
   });
@@ -307,7 +319,20 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(order.join()===before&&sub===beforeGroup&&group.length===1)return;
    const token=reorderList.querySelector('input[name="__RequestVerificationToken"]')?.value;
    try{
-    if(reorderList.querySelector('.note-group')){
+    const head=(()=>{let el=row.previousElementSibling; while(el&&!el.matches('.note-group'))el=el.previousElementSibling; return el;})();
+    if(head?.classList.contains('company-group')){
+     // Projeler: başka firmanın grubuna bırakılan sayfalar o firmaya geçer (Firması olmayanlar: firma boşaltılır).
+     if(sub!==beforeGroup||group.length>1){
+      const company=head.dataset.company?+head.dataset.company:null;
+      for(const r of group){
+       const m=await fetch('/Notes/MoveTo',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify({id:+r.dataset.id,categoryId:+gcat,companyId:company})});
+       if(!m.ok)throw new Error();
+       const a=r.getAttribute('href'); if(a){const u=new URL(a,location.origin); if(company)u.searchParams.set('company',company); else u.searchParams.delete('company'); r.setAttribute('href',u.pathname+u.search);}
+      }
+      recount(); const st=document.querySelector('[data-status-text]'); if(st)st.textContent=`${group.length} sayfa ${head.querySelector('[data-group-toggle] span:last-child')?.textContent} firmasına taşındı.`;
+     }
+    }
+    else if(reorderList.querySelector('.note-group')){
      const m=await fetch('/Subcategories/MoveMany',{method:'POST',headers:{'Content-Type':'application/json','RequestVerificationToken':token},body:JSON.stringify({ids:group.map(r=>+r.dataset.id),subcategoryId:sub?+sub:null})});
      if(!m.ok)throw new Error(); recount();
     }
@@ -381,6 +406,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('keyup',e=>{if((e.shiftKey||e.key==='Shift'||(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')&&!e.target.closest?.('input,textarea'))onSelect();});
   document.addEventListener('keydown',e=>{
    if((e.key==='h'||e.key==='H')&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&current&&!e.target.closest?.('input,textarea,select,[contenteditable]')){e.preventDefault(); run(current);}
+   // U: okurken seçili metnin altını çizer.
+   if((e.key==='u'||e.key==='U')&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&current&&!e.target.closest?.('input,textarea,select,[contenteditable]')){e.preventDefault(); run({...current,color:'underline'});}
   });
   markerBody.addEventListener('click',e=>{
    const m=e.target.closest('mark.hl'); if(!m||!getSelection().isCollapsed)return;
@@ -605,14 +632,18 @@ document.addEventListener('DOMContentLoaded',()=>{
  // sunucu kaydederken bu satırı "[resim:N]" yapar. Önizlemedeki × resmi ve satırını kaldırır.
  for(const tools of document.querySelectorAll('[data-image-tools]')){
   const form=tools.closest('form'), input=tools.querySelector('[data-image-input]'), previews=tools.querySelector('[data-image-previews]');
-  const body=form?.querySelector('textarea[name="Body"]'); if(!form||!input||!body)continue;
+  const area=form?.querySelector('textarea[name="Body"]'); if(!form||!input||!area)continue;
+  // Açıklama kutusu blok düzenleyicidir: resim satırı imlecin olduğu (son kullanılan) yazı kutusuna girer.
+  const editor=bodyEditor(area), body=editor.root;
   const files=new DataTransfer(); let next=1;
   const ext={'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp','image/bmp':'bmp'};
   const insertLine=text=>{
-   const s=body.selectionStart??body.value.length, e=body.selectionEnd??s, v=body.value;
+   const t=editor.textArea();
+   const s=t.selectionStart??t.value.length, e=t.selectionEnd??s, v=t.value;
    const pre=v.slice(0,s), post=v.slice(e);
    const line=(pre&&!pre.endsWith('\n')?'\n':'')+text+(post.startsWith('\n')?'':'\n');
-   body.value=pre+line+post; const pos=pre.length+line.length; body.setSelectionRange(pos,pos); body.focus();
+   t.value=pre+line+post; const pos=pre.length+line.length; t.focus(); t.setSelectionRange(pos,pos);
+   t.dispatchEvent(new Event('input',{bubbles:true}));
   };
   const add=file=>{
    if(!ext[file.type]){alert(file.name+': sadece PNG, JPEG, GIF, WEBP veya BMP resim eklenebilir.');return;}
@@ -626,7 +657,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    const label=document.createElement('span'); label.textContent=token;
    remove.addEventListener('click',()=>{
     const i=[...files.files].findIndex(f=>f.name===named.name); if(i>=0)files.items.remove(i); input.files=files.files;
-    body.value=body.value.replace(new RegExp('^[ \\t]*'+token.replace(/[[\]]/g,'\\$&')+'[ \\t]*\\n?','m'),'');
+    area.value=area.value.replace(new RegExp('^[ \\t]*'+token.replace(/[[\]]/g,'\\$&')+'[ \\t]*\\n?','m'),''); editor.load(area.value);
     URL.revokeObjectURL(img.src); thumb.remove();
    });
    thumb.append(img,remove,label); previews.append(thumb);
@@ -637,13 +668,17 @@ document.addEventListener('DOMContentLoaded',()=>{
    pick.addEventListener('change',()=>{for(const f of pick.files)add(f);}); pick.click();
   });
   body.addEventListener('paste',e=>{
+   // Tablo (Gemini, web sayfası, Excel…): HTML'deki tablolar "| a | b |" satırlarına çevrilir, okurken tablo olarak görünür.
+   // Panoda tablonun yanında resmi de olsa metin yapıştırılır (resim sadece pano yalnızca resimse eklenir).
+   const html=e.clipboardData?.getData('text/html')||'';
+   if(e.target.matches?.('.body-block')&&/<table[\s>]/i.test(html)){const text=htmlTablesToText(html); if(text){e.preventDefault(); insertText(e.target,text); editor.reparse(); return;}}
    const images=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/'));
-   if(images.length===0)return; e.preventDefault(); images.forEach(add);
+   if(images.length===0||(e.clipboardData.getData('text/plain')||'').trim())return; e.preventDefault(); images.forEach(add);
   });
   body.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.kind==='file'))e.preventDefault();});
   body.addEventListener('drop',e=>{
    const images=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));
-   if(images.length===0)return; e.preventDefault(); body.focus(); images.forEach(add);
+   if(images.length===0)return; e.preventDefault(); if(e.target.matches?.('.body-block'))e.target.focus(); images.forEach(add);
   });
  }
  // Yapışkan notlar sütunu (sağda sabit): geniş ekranda açık/kapalı durumu hatırlanır;
@@ -668,6 +703,37 @@ document.addEventListener('DOMContentLoaded',()=>{
    dock.classList.remove('show'); sync();
   });
   wide.addEventListener('change',()=>{dock.classList.remove('show');sync();});
+  // Sütun genişliği: sol kenar sürüklenir (220 px ile ekranın %60'ı arası), tarayıcıda hatırlanır; çift tık varsayılana döner,
+  // klavyede ←/→ 16 px büyütür/küçültür.
+  const grip=dock.querySelector('[data-dock-resize]');
+  if(grip){
+   const KEY='dockW', DEF=288, clamp=w=>Math.round(Math.max(220,Math.min(w,innerWidth*0.6,1200)));
+   const setW=(w,save)=>{root.style.setProperty('--dock-w',clamp(w)+'px'); if(save)try{localStorage.setItem(KEY,clamp(w));}catch{}};
+   const cur=()=>dock.getBoundingClientRect().width;
+   grip.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return; e.preventDefault(); try{grip.setPointerCapture(e.pointerId);}catch{}
+    // Sütun soldayken genişlik sağ kenardan, sağdayken sol kenardan çekilir.
+    const startX=e.clientX, startW=cur(), sign=root.dataset.dockSide==='left'?-1:1; root.classList.add('dock-resizing');
+    const move=ev=>setW(startW+sign*(startX-ev.clientX),false);
+    const up=ev=>{grip.removeEventListener('pointermove',move); grip.removeEventListener('pointerup',up); grip.removeEventListener('pointercancel',up);
+     root.classList.remove('dock-resizing'); setW(startW+sign*(startX-ev.clientX),true);};
+    grip.addEventListener('pointermove',move); grip.addEventListener('pointerup',up); grip.addEventListener('pointercancel',up);
+   });
+   grip.addEventListener('dblclick',()=>{root.style.removeProperty('--dock-w'); try{localStorage.removeItem(KEY);}catch{}});
+   grip.addEventListener('keydown',e=>{
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return; e.preventDefault();
+    const grow=(e.key==='ArrowLeft')!==(root.dataset.dockSide==='left');
+    setW(cur()+(grow?16:-16),true);
+   });
+   // Pencere daralınca kayıtlı genişlik ekrana sığdırılır.
+   addEventListener('resize',()=>{const w=parseFloat(root.style.getPropertyValue('--dock-w')); if(w&&w>clamp(w))setW(w,false);});
+  }
+  // ⇄: sütun sağ ↔ sol (tarayıcıda hatırlanır).
+  dock.querySelector('[data-dock-side]')?.addEventListener('click',()=>{
+   const left=root.dataset.dockSide!=='left';
+   if(left)root.dataset.dockSide='left'; else delete root.dataset.dockSide;
+   try{localStorage.setItem('dockSide',left?'left':'right');}catch{}
+  });
   sync();
  }
  // Yapışkan notlar: yazdıkça (0,7 sn sonra) kaydeder; renk, ✓ tamamlandı, × sil, ⠿ ile sürükleyip sıralama.
@@ -887,13 +953,14 @@ document.addEventListener('DOMContentLoaded',()=>{
 // yapışkan notlar ve ipuçları. Kutularda işaretler metne yazılır; kutunun arkasındaki ayna (hl-mirror) vurguyu renkli gösterir,
 // işaret karakterleri görünmez (yine de metindedir; Ctrl+Z ile geri alınır).
 document.addEventListener('DOMContentLoaded',()=>{
- const COLOR={'⟦':1,'⟪':2}, CLOSE={1:'⟧',2:'⟫'}, OPEN={1:'⟦',2:'⟪'};
- const FIELDS='textarea[name="Body"],textarea[name="Code"],.sticky textarea,.tip-card textarea';
+ const COLOR={'⟦':1,'⟪':2,'⟬':3}, CLOSE={1:'⟧',2:'⟫',3:'⟭'}, OPEN={1:'⟦',2:'⟪',3:'⟬'};
+ const FIELDS='.body-block,textarea[name="Code"],.sticky textarea,.tip-card textarea';
  // Balon
  const bubble=document.createElement('div');
  bubble.className='hl-bubble'; bubble.hidden=true; bubble.setAttribute('role','toolbar'); bubble.setAttribute('aria-label','Vurgula');
  bubble.innerHTML='<button type="button" data-hl-color="yellow" title="Sarı vurgu"><i class="hl-dot" aria-hidden="true"></i>Sarı</button>'+
   '<button type="button" data-hl-color="red" title="Kırmızı vurgu"><i class="hl-dot red" aria-hidden="true"></i>Kırmızı</button>'+
+  '<button type="button" data-hl-color="underline" title="Altını çiz (Ctrl+U; okurken U)"><u class="hl-u-icon" aria-hidden="true">A</u>Altı çizili</button>'+
   '<button type="button" data-hl-color="" data-hl-remove title="Vurguyu kaldır"><span aria-hidden="true">⌫</span> Kaldır</button>';
  document.body.append(bubble);
  let action=null;
@@ -947,7 +1014,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const markTextarea=(t,color)=>{
   let {plain,mask,a,b}=selInfo(t); if(a>=b)return;
   if(color){while(a<b&&/\s/.test(plain[a]))a++; while(b>a&&/\s/.test(plain[b-1]))b--; if(a>=b)return;}
-  const value=color==='red'?2:color?1:0;
+  const value=color==='red'?2:color==='underline'?3:color?1:0;
   for(let k=a;k<b;k++)mask[k]=value;
   const {out,starts}=build(plain,mask);
   if(out===t.value)return;
@@ -985,7 +1052,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    const c=COLOR[v[i]], close=c?v.indexOf(CLOSE[c],i+1):-1;
    if(c&&close>=0){
     html+=esc(run); run='';
-    html+=`<span class="hl-mk">${v[i]}</span><mark class="hl${c===2?' hl-red':''}">${esc(v.slice(i+1,close))}</mark><span class="hl-mk">${v[close]}</span>`;
+    html+=`<span class="hl-mk">${v[i]}</span><mark class="hl${c===2?' hl-red':c===3?' hl-u':''}">${esc(v.slice(i+1,close))}</mark><span class="hl-mk">${v[close]}</span>`;
     i=close+1; continue;
    }
    run+=v[i]; i++;
@@ -1024,6 +1091,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  // Sonradan eklenen kartlar (yeni yapışkan not, yeni ipucu), tema ve yapışkan notun tamamlandı durumu değişince ayna yenilenir.
  new MutationObserver(list=>{for(const r of list)for(const n of r.addedNodes)if(n.nodeType===1&&!n.classList.contains('hl-mirror'))scan(n);}).observe(document.body,{childList:true,subtree:true});
  const resync=()=>document.querySelectorAll('textarea[data-hl-field]').forEach(t=>t._hlMirror&&syncStyle(t,t._hlMirror));
+ window.abapHL.resync=resync;
  new MutationObserver(resync).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',resync);
  new MutationObserver(list=>{for(const r of list){const t=r.target.querySelector?.('textarea[data-hl-field]'); if(t)syncStyle(t,t._hlMirror);}})
@@ -1032,6 +1100,36 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 // Kod pratiği (/Pratik/{no}): satır numaralı ABAP editörü. Yapıştırma ve sürükle-bırak kapalı (kod elle yazılsın).
 // Tab/Shift+Tab girinti, Enter önceki satırın girintisini korur, Ctrl+Enter gönderir, Ctrl+S taslağı hemen kaydeder; yazdıkça taslak kaydedilir.
+// Panodaki HTML'i not metnine çevirir: tablolar "| a | b |" + "|---|---|" satırları, geri kalanı düz metin (satır yapısı korunur).
+// HTML bir belgeye ayrıştırılır (çalıştırılmaz); resim/stil/betik atılır, metin görünmeyen bir kutuda innerText ile okunur.
+function htmlTablesToText(html){
+ const doc=new DOMParser().parseFromString(html,'text/html');
+ doc.querySelectorAll('script,style,link,meta,img,svg,iframe,object,video,audio,picture,source,button').forEach(n=>n.remove());
+ const cell=c=>c.innerText!==undefined?c.textContent.replace(/\s+/g,' ').replace(/\|/g,'/').trim():'';
+ for(const table of doc.querySelectorAll('table')){
+  const rows=[...table.rows].map(r=>[...r.cells].map(cell));
+  if(!rows.length){table.remove(); continue;}
+  const cols=Math.max(...rows.map(r=>r.length));
+  const line=r=>'| '+[...r,...Array(cols-r.length).fill('')].join(' | ')+' |';
+  const md=[line(rows[0]),'|'+Array(cols).fill('---').join('|')+'|',...rows.slice(1).map(line)].join('\n');
+  const pre=doc.createElement('pre'); pre.textContent='\n'+md+'\n'; table.replaceWith(pre);
+ }
+ const box=document.createElement('div');
+ box.style.cssText='position:fixed;left:-99999px;top:0;width:800px;white-space:normal';
+ box.append(...[...doc.body.childNodes].map(n=>document.importNode(n,true)));
+ document.body.append(box);
+ const text=box.innerText.replace(/\u00a0/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+ box.remove();
+ return text;
+}
+// Metin kutusuna imlecin yerine metin yazar (geri al / Ctrl+Z çalışsın diye execCommand denenir).
+function insertText(area,text){
+ area.focus();
+ if(!document.execCommand?.('insertText',false,text)){
+  const s=area.selectionStart, e=area.selectionEnd;
+  area.setRangeText(text,s,e,'end'); area.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+}
 document.addEventListener('DOMContentLoaded',()=>{
  // Puan: sürgü ve sayı kutusu birbirini takip eder.
  const mark=document.querySelector('[data-practice-mark]');
@@ -1098,4 +1196,344 @@ document.addEventListener('DOMContentLoaded',()=>{
   // İmleç kodun sonunda başlasın.
   ed.focus({preventScroll:true}); ed.setSelectionRange(ed.value.length,ed.value.length);
  }
+});
+
+// Açıklama kutusu (not gövdesi) blok düzenleyici: yazı kısımları ayrı metin kutularıdır (resim, vurgu, Ctrl+V aynı çalışır),
+// "| a | b |" tabloları kutunun içinde gerçek tablo olarak durur ve hücreleri yerinde düzenlenir.
+// Kaydedilen biçim değişmez: asıl (gizli) textarea[name=Body] her değişiklikte yazı + "| … |" satırlarıyla güncellenir.
+// Tablo kuralı sunucudaki NoteBody.Parse ile aynı: kod bloğu dışında art arda "| … |" satırları, ikinci satır "|---|".
+function bodyEditor(area){
+ if(area._editor)return area._editor;
+ const isRow=l=>/^\s*\|.*\|\s*$/.test(l), isSep=l=>/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*(:?-{3,}:?\s*)?\|?\s*$/.test(l);
+ const cellsOf=l=>{let t=l.trim(); if(t.startsWith('|'))t=t.slice(1); if(t.endsWith('|'))t=t.slice(0,-1); return t.split('|').map(c=>c.trim());};
+ const plainOnly=(()=>{const d=document.createElement('div'); try{d.contentEditable='plaintext-only'; return d.contentEditable==='plaintext-only';}catch{return false;}})();
+ const root=document.createElement('div'); root.className='body-editor';
+ area.hidden=true; area.after(root);
+ let active=null, frame=0;
+
+ const split=text=>{
+  const out=[]; let buf=[], tbl=[], inCode=false, any=false;
+  const pushText=()=>{out.push({text:buf.join('\n'),virtual:buf.length===0}); buf=[];};
+  const endTable=()=>{
+   if(!tbl.length)return;
+   if(tbl.length>=2&&isSep(tbl[1])){pushText(); out.push({rows:tbl.filter(l=>!isSep(l)).map(cellsOf),widths:widthsOf(tbl[1])}); any=true;}
+   else buf.push(...tbl);
+   tbl=[];
+  };
+  for(const l of text.replace(/\r/g,'').split('\n')){
+   if(!inCode&&isRow(l)){tbl.push(l); continue;}
+   endTable();
+   if(l.trimStart().startsWith('```'))inCode=!inCode;
+   buf.push(l);
+  }
+  endTable(); pushText();
+  if(!any)out[0].virtual=false;
+  return out;
+ };
+ const hasTable=text=>split(text).some(p=>p.rows);
+ const blocks=()=>[...root.children].filter(n=>n.matches('.body-block,.body-table'));
+ const clean=s=>s.replace(/\s*\n\s*/g,' ').replace(/\|/g,'/').trim();
+ const tableText=w=>{
+  const rows=[...w.querySelectorAll('tr')].map(r=>[...r.cells].map(c=>clean(c.textContent)));
+  const cols=Math.max(1,...rows.map(r=>r.length));
+  const line=r=>'| '+[...r,...Array(cols-r.length).fill('')].join(' | ')+' |';
+  // Sütun genişliği (%) ayraç satırındaki tire sayısıyla saklanır (en az 3); ayarlanmamışsa hepsi "---".
+  const ws=(w.querySelector('table').dataset.widths||'').split(',').map(Number).filter(n=>n>0);
+  const sep=ws.length===cols?ws.map(x=>'-'.repeat(Math.max(3,Math.round(x)))):Array(cols).fill('---');
+  return [line(rows[0]||[]),'|'+sep.join('|')+'|',...rows.slice(1).map(line)].join('\n');
+ };
+ // Ayraç satırından genişlikler (%): tire sayıları farklıysa, yoksa null.
+ const widthsOf=sep=>{
+  const d=cellsOf(sep).map(c=>(c.match(/-/g)||[]).length);
+  if(d.length<2||new Set(d).size<2)return null;
+  const sum=d.reduce((a,b)=>a+b,0); return d.map(x=>x*100/sum);
+ };
+ const applyWidths=table=>{
+  table.querySelector('colgroup')?.remove();
+  const ws=(table.dataset.widths||'').split(',').map(Number).filter(n=>n>0);
+  const cols=table.rows[0]?.cells.length||0;
+  if(ws.length!==cols||!cols){delete table.dataset.widths; table.classList.remove('fixed'); return;}
+  const cg=document.createElement('colgroup');
+  for(const x of ws){const c=document.createElement('col'); c.style.width=x+'%'; cg.append(c);}
+  table.prepend(cg); table.classList.add('fixed');
+ };
+ // Her bloğun kaydedilen metindeki başlangıcı (boş bırakılmış baş/son yazı kutusu metne girmez).
+ const layout=()=>{
+  const parts=[]; let pos=0;
+  for(const b of blocks()){
+   const text=b.matches('.body-block')?b.value:tableText(b);
+   if(b.matches('.body-block')&&b.dataset.virtual!==undefined&&text===''){parts.push({b,start:pos,len:0,skip:true}); continue;}
+   if(parts.some(p=>!p.skip))pos++;
+   parts.push({b,start:pos,len:text.length,text}); pos+=text.length;
+  }
+  return parts;
+ };
+ const serialize=()=>layout().filter(p=>!p.skip).map(p=>p.text).join('\n');
+ const resync=()=>{cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>window.abapHL?.resync?.());};
+ const sync=()=>{area.value=serialize(); resync();};
+ const fit=t=>{t.style.height='0px'; t.style.height=t.scrollHeight+'px';};
+ const fitAll=()=>{root.querySelectorAll('.body-block').forEach(fit); resync();};
+
+ const makeText=(text,virtual)=>{
+  const t=document.createElement('textarea'); t.className='body-block'; t.rows=1; t.value=text; t.spellcheck=area.spellcheck;
+  if(virtual)t.dataset.virtual='';
+  return t;
+ };
+ const cell=(head,text)=>{
+  const c=document.createElement(head?'th':'td'); c.textContent=text;
+  c.contentEditable=plainOnly?'plaintext-only':'true'; c.spellcheck=area.spellcheck;
+  return c;
+ };
+ // İlk satır başlık (th), diğerleri td; satırlar aynı sayıda hücre.
+ const normalize=table=>{
+  const rows=[...table.rows], cols=Math.max(0,...rows.map(r=>r.cells.length));
+  rows.forEach((r,i)=>{
+   while(r.cells.length<cols)r.append(cell(i===0,''));
+   for(const c of [...r.cells]){const head=i===0; if((c.tagName==='TH')!==head){const n=cell(head,c.textContent); c.replaceWith(n);}}
+  });
+ };
+ const makeTable=(rows,widths)=>{
+  const w=document.createElement('div'); w.className='body-table';
+  const bar=document.createElement('div'); bar.className='body-table-bar'; bar.setAttribute('role','toolbar'); bar.setAttribute('aria-label','Tablo');
+  bar.innerHTML='<button type="button" data-t="row">+ Satır</button><button type="button" data-t="col">+ Sütun</button>'+
+   '<button type="button" data-t="delrow">− Satır</button><button type="button" data-t="delcol">− Sütun</button>'+
+   '<button type="button" data-t="text" title="Tabloyu düz yazı satırlarına çevir">Yazıya çevir</button><button type="button" data-t="drop" class="danger" title="Tabloyu sil">Tabloyu sil</button>';
+  const scroll=document.createElement('div'); scroll.className='doc-table-wrap';
+  const table=document.createElement('table'); table.className='doc-table';
+  const cols=Math.max(1,...rows.map(r=>r.length));
+  rows.forEach((r,i)=>{const tr=table.insertRow(); for(let c=0;c<cols;c++)tr.append(cell(i===0,r[c]??''));});
+  if(widths&&widths.length===cols){table.dataset.widths=widths.map(x=>x.toFixed(1)).join(','); applyWidths(table);}
+  scroll.append(table); w.append(bar,scroll);
+  return w;
+ };
+ const load=text=>{
+  root.replaceChildren(...split(text).map(p=>p.rows?makeTable(p.rows,p.widths):makeText(p.text,p.virtual)));
+  const texts=root.querySelectorAll('.body-block');
+  texts.forEach(t=>t.placeholder='');
+  if(texts.length===1)texts[0].placeholder=area.placeholder;
+  else texts.forEach(t=>{if(t.dataset.virtual!==undefined)t.placeholder='Buraya yazabilirsin…';});
+  sync(); requestAnimationFrame(fitAll);
+ };
+ // İmlecin kaydedilen metindeki yeri (tablodaysa tablonun başı).
+ const offset=()=>{
+  const now=document.activeElement, parts=layout();
+  const b=now&&root.contains(now)&&now!==root?now:active&&root.contains(active)?active:null;
+  if(!b)return area.value.length;
+  const p=parts.find(p=>p.b===b||p.b.contains(b)); if(!p)return area.value.length;
+  return p.b.matches('.body-block')?p.start+Math.min(p.b.selectionStart??0,p.len):p.start;
+ };
+ // Metindeki konuma imleci koyar; konum tablodaysa tablodan sonraki yazı kutusunun başına. Kutuyu ve kutu içi yüksekliği döner.
+ const focusAt=pos=>{
+  const parts=layout(); let target=null, local=0;
+  for(const p of parts){
+   if(!p.b.matches('.body-block'))continue;
+   target=p.b; local=Math.max(0,Math.min(pos-p.start,p.b.value.length));
+   if(pos<=p.start+p.len)break;
+  }
+  target??=root.querySelector('.body-block:last-of-type');
+  if(!target)return null;
+  target.focus({preventScroll:true}); target.setSelectionRange(local,local); active=target;
+  // İmlecin kutu içindeki yüksekliği: metin imlece kadar kısaltılıp ölçülür.
+  const full=target.value, h0=target.style.height; target.value=full.slice(0,local); target.style.height='0px';
+  const y=target.scrollHeight; target.value=full; target.style.height=h0; target.setSelectionRange(local,local);
+  return {el:target,y};
+ };
+ const reparse=()=>{const pos=offset(); load(serialize()); focusAt(pos);};
+ // Yeni tablo: imlecin olduğu yazı kutusunu ikiye böler.
+ const textArea=()=>document.activeElement?.matches?.('.body-block')&&root.contains(document.activeElement)?document.activeElement:active&&root.contains(active)&&active.matches('.body-block')?active:[...root.querySelectorAll('.body-block')].pop();
+
+ root.addEventListener('focusin',e=>{if(e.target.matches('.body-block')||e.target.closest('.body-table'))active=e.target;});
+ root.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.matches('.body-block')){
+   fit(t); sync();
+   if(e.inputType==='insertFromPaste'&&hasTable(t.value))reparse();
+  } else if(t.closest('.body-table')){sync();}
+ });
+ // Elle yazılan "| … |" tablosu kutudan çıkınca tabloya döner.
+ // Odak kutunun dışına gittiyse orada kalır; düzenleyicinin başka bir yerine gittiyse imleç aynı yere konur.
+ root.addEventListener('change',e=>{
+  if(!e.target.matches('.body-block')||!hasTable(e.target.value))return;
+  setTimeout(()=>{const inside=root.contains(document.activeElement), pos=inside?offset():0; load(serialize()); if(inside)focusAt(pos);},0);
+ });
+ // Hücre: Enter alttaki hücreye (son satırda yeni satır), Tab sonraki hücreye; yapıştırılan yazı tek satır olur.
+ const moveTo=c=>{if(!c)return; c.focus(); const r=document.createRange(); r.selectNodeContents(c); r.collapse(false); const s=getSelection(); s.removeAllRanges(); s.addRange(r);};
+ const addRow=(table,after)=>{const cols=table.rows[0]?.cells.length||1; const tr=table.insertRow(after?after.rowIndex+1:-1); for(let i=0;i<cols;i++)tr.append(cell(false,'')); normalize(table); return tr;};
+ root.addEventListener('keydown',e=>{
+  const c=e.target.closest?.('td,th'); if(!c)return;
+  const tr=c.parentElement, table=tr.closest('table'), rows=[...table.rows], ri=tr.rowIndex, ci=c.cellIndex;
+  if(e.key==='Enter'){
+   e.preventDefault();
+   const next=rows[ri+1]??addRow(table,tr); moveTo(next.cells[ci]); sync(); resync();
+  } else if(e.key==='Tab'){
+   const all=rows.flatMap(r=>[...r.cells]), i=all.indexOf(c);
+   if(e.shiftKey){if(i>0){e.preventDefault(); moveTo(all[i-1]);}}
+   else{e.preventDefault(); if(i<all.length-1)moveTo(all[i+1]); else{moveTo(addRow(table,tr).cells[0]); sync(); resync();}}
+  } else if(e.key==='ArrowDown'&&ri===rows.length-1||e.key==='ArrowUp'&&ri===0){
+   const w=c.closest('.body-table'), t=e.key==='ArrowDown'?w.nextElementSibling:w.previousElementSibling;
+   const box=t?.matches?.('.body-block')?t:(e.key==='ArrowDown'?w.nextElementSibling?.nextElementSibling:null);
+   if(box?.matches?.('.body-block')){e.preventDefault(); box.focus(); const p=e.key==='ArrowDown'?0:box.value.length; box.setSelectionRange(p,p);}
+  }
+ });
+ root.addEventListener('paste',e=>{
+  const c=e.target.closest?.('td,th'); if(!c)return;
+  e.preventDefault(); e.stopPropagation();
+  const text=(e.clipboardData?.getData('text/plain')||'').replace(/\s*\n\s*/g,' ').trim();
+  if(text&&!document.execCommand('insertText',false,text)){c.textContent+=text; sync();}
+ },true);
+ root.addEventListener('drop',e=>{if(e.target.closest?.('td,th')&&![...e.dataTransfer.files].length){e.preventDefault();}},true);
+ // Tablo düğmeleri: odak hücrede kalsın diye mousedown engellenir.
+ let cur=null;
+ root.addEventListener('focusin',e=>{const c=e.target.closest?.('td,th'); if(c)cur=c;});
+ root.addEventListener('mousedown',e=>{if(e.target.closest('.body-table-bar button'))e.preventDefault();});
+ root.addEventListener('click',e=>{
+  const b=e.target.closest('.body-table-bar button'); if(!b)return;
+  const w=b.closest('.body-table'), table=w.querySelector('table');
+  const focused=document.activeElement?.closest?.('td,th');
+  const c=focused&&w.contains(focused)?focused:cur&&w.contains(cur)?cur:null, tr=c?.parentElement, ci=c?c.cellIndex:table.rows[0].cells.length-1;
+  switch(b.dataset.t){
+   case 'row': moveTo(addRow(table,tr??table.rows[table.rows.length-1]).cells[Math.max(0,ci)]); break;
+   case 'col': delete table.dataset.widths; applyWidths(table); for(const r of table.rows)r.insertBefore(cell(r.rowIndex===0,''),r.cells[ci+1]??null); normalize(table); moveTo(table.rows[tr?tr.rowIndex:0].cells[ci+1]); break;
+   case 'delrow': {
+    if(table.rows.length<=1)break;
+    const r=tr??table.rows[table.rows.length-1], i=r.rowIndex; r.remove(); normalize(table);
+    moveTo(table.rows[Math.min(i,table.rows.length-1)].cells[Math.max(0,Math.min(ci,table.rows[0].cells.length-1))]); break;
+   }
+   case 'delcol': {
+    if(table.rows[0].cells.length<=1)break;
+    delete table.dataset.widths; applyWidths(table);
+    for(const r of table.rows)r.cells[ci]?.remove();
+    moveTo(table.rows[tr?tr.rowIndex:0].cells[Math.min(ci,table.rows[0].cells.length-1)]); break;
+   }
+   case 'text': {
+    // Tablo satırları "|" işaretleri olmadan, sekmeyle ayrılmış düz yazıya döner.
+    const lines=[...table.rows].map(r=>[...r.cells].map(x=>clean(x.textContent)).join('\t')).join('\n');
+    const t=makeText(lines,false); w.replaceWith(t); sync(); const pos=offset(); load(serialize()); focusAt(pos); return;
+   }
+   case 'drop':
+    if(!confirm('Tablo silinsin mi?'))return;
+    w.remove(); sync(); load(serialize()); return;
+  }
+  sync(); resync();
+ });
+ // Sütun genişliği: tablodaki iki sütunun arasındaki çizgi sürüklenir (yan yana iki sütun birbirinden pay alır);
+ // çizgiye çift tık bütün sütunları eşitler (genişlik ayarı kalkar).
+ const edgeAt=(table,x)=>{
+  const heads=[...(table.rows[0]?.cells||[])];
+  for(let i=0;i<heads.length-1;i++){const r=heads[i].getBoundingClientRect(); if(Math.abs(x-r.right)<=5)return i;}
+  return -1;
+ };
+ root.addEventListener('pointermove',e=>{
+  const table=e.target.closest?.('.body-table table'); if(!table||root.classList.contains('col-resizing'))return;
+  table.classList.toggle('col-edge',edgeAt(table,e.clientX)>=0);
+ });
+ root.addEventListener('pointerdown',e=>{
+  const table=e.target.closest?.('.body-table table'); if(!table||e.button!==0)return;
+  const i=edgeAt(table,e.clientX); if(i<0)return;
+  e.preventDefault();
+  const heads=[...table.rows[0].cells], total=table.getBoundingClientRect().width;
+  const start=heads.map(h=>h.getBoundingClientRect().width*100/total), x0=e.clientX, pair=start[i]+start[i+1];
+  table.dataset.widths=start.map(x=>x.toFixed(1)).join(','); applyWidths(table);
+  root.classList.add('col-resizing'); document.documentElement.classList.add('pane-resizing');
+  const move=ev=>{
+   const d=(ev.clientX-x0)*100/total, a=Math.max(5,Math.min(pair-5,start[i]+d));
+   const ws=[...start]; ws[i]=a; ws[i+1]=pair-a;
+   table.dataset.widths=ws.map(x=>x.toFixed(1)).join(','); applyWidths(table);
+  };
+  const up=()=>{removeEventListener('pointermove',move); removeEventListener('pointerup',up); removeEventListener('pointercancel',up);
+   root.classList.remove('col-resizing'); document.documentElement.classList.remove('pane-resizing'); sync(); resync();};
+  addEventListener('pointermove',move); addEventListener('pointerup',up); addEventListener('pointercancel',up);
+ });
+ root.addEventListener('dblclick',e=>{
+  const table=e.target.closest?.('.body-table table'); if(!table||edgeAt(table,e.clientX)<0)return;
+  e.preventDefault(); delete table.dataset.widths; applyWidths(table); sync(); resync();
+ });
+ new ResizeObserver(()=>{for(const t of root.querySelectorAll('.body-block'))fit(t); resync();}).observe(root);
+ // Etiket ("Açıklama / not") tıklanınca ilk yazı kutusu odaklanır.
+ if(area.id)document.querySelector(`label[for="${CSS.escape(area.id)}"]`)?.addEventListener('click',e=>{e.preventDefault(); root.querySelector('.body-block')?.focus();});
+ load(area.value);
+ return area._editor={root,area,load,sync,serialize,offset,focusAt,reparse,textArea,hasTable};
+}
+document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('textarea[name="Body"]').forEach(bodyEditor);});
+
+// Okuma ekranı sütunları (Kategoriler, Sayfalar, not): üstteki ⠿ tutamaçla sürükleyip başka sütunun yerine bırakılır,
+// kenarlarından sürüklenerek genişletilir. Düzen tarayıcıda hatırlanır; tutamaca çift tık düzeni, kenara çift tık o genişliği sıfırlar.
+document.addEventListener('DOMContentLoaded',()=>{
+ const layout=document.querySelector('[data-panes]'); if(!layout)return;
+ const KEY='sayfa-duzeni', DEF={order:['cats','pages','doc'],w:{cats:250,pages:290},c:{}};
+ const panes=()=>[...layout.querySelectorAll(':scope > [data-pane]')];
+ let st=null; try{st=JSON.parse(localStorage.getItem(KEY)||'null');}catch{}
+ if(!st||!Array.isArray(st.order))st=structuredClone(DEF);
+ st.w={...DEF.w,...(st.w||{})}; st.c={...(st.c||{})}; // c: daraltılmış (‹ ile) sütunlar
+ for(const k of DEF.order)if(!st.order.includes(k))st.order.push(k);
+ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st));}catch{}};
+ const single=matchMedia('(max-width: 800px)');
+ const visible=()=>st.order.map(k=>layout.querySelector(`:scope > [data-pane="${k}"]`)).filter(p=>p&&getComputedStyle(p).display!=='none');
+ const apply=()=>{
+  for(const p of panes())p.style.order=st.order.indexOf(p.dataset.pane);
+  const vis=visible();
+  layout.style.gridTemplateColumns=single.matches?'':vis.map(p=>{const k=p.dataset.pane; return k==='doc'?'minmax(0,1fr)':st.c[k]?'44px':`${st.w[k]}px`;}).join(' ');
+  // En dıştaki kenarlarda ve daraltılmış sütunda genişlik tutamacı yok.
+  for(const p of panes()){
+   const i=vis.indexOf(p), c=!!st.c[p.dataset.pane];
+   p.classList.toggle('pane-collapsed',c);
+   const b=p.querySelector(':scope > .pane-collapse');
+   if(b){b.setAttribute('aria-expanded',String(!c)); b.title=c?'Sütunu aç':'Sütunu daralt (not alanına yer açar)';}
+   p.querySelector('.pane-resize[data-edge="left"]')?.toggleAttribute('hidden',c||single.matches||i<=0);
+   p.querySelector('.pane-resize[data-edge="right"]')?.toggleAttribute('hidden',c||single.matches||i<0||i===vis.length-1);
+  }
+ };
+ for(const p of panes()){
+  const k=p.dataset.pane;
+  const grip=document.createElement('button'); grip.type='button'; grip.className='pane-grip'; grip.textContent='⠿';
+  grip.title='Sütunu taşımak için sürükle (çift tık: düzeni sıfırla)'; grip.setAttribute('aria-label','Sütunu taşı');
+  p.append(grip);
+  grip.addEventListener('pointerdown',e=>{
+   if(e.button!==0)return; e.preventDefault(); try{grip.setPointerCapture(e.pointerId);}catch{}
+   document.documentElement.classList.add('pane-moving'); p.classList.add('pane-dragging');
+   let over=null;
+   const move=ev=>{
+    const t=visible().find(q=>{const r=q.getBoundingClientRect(); return ev.clientX>=r.left&&ev.clientX<=r.right;})??null;
+    if(t!==over){over?.classList.remove('pane-drop'); over=t!==p?t:null; over?.classList.add('pane-drop');}
+   };
+   const up=()=>{
+    grip.removeEventListener('pointermove',move); grip.removeEventListener('pointerup',up); grip.removeEventListener('pointercancel',up);
+    document.documentElement.classList.remove('pane-moving'); p.classList.remove('pane-dragging'); over?.classList.remove('pane-drop');
+    if(over){const to=st.order.indexOf(over.dataset.pane); st.order.splice(st.order.indexOf(k),1); st.order.splice(to,0,k); apply(); save();}
+   };
+   grip.addEventListener('pointermove',move); grip.addEventListener('pointerup',up); grip.addEventListener('pointercancel',up);
+  });
+  grip.addEventListener('dblclick',()=>{st=structuredClone(DEF); apply(); save();});
+  // Klavye: ⠿ odaktayken ←/→ sütunu bir yana taşır.
+  grip.addEventListener('keydown',e=>{
+   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return; e.preventDefault();
+   const i=st.order.indexOf(k), j=i+(e.key==='ArrowLeft'?-1:1); if(j<0||j>=st.order.length)return;
+   [st.order[i],st.order[j]]=[st.order[j],st.order[i]]; apply(); save(); grip.focus();
+  });
+  if(k==='doc')continue;
+  // ‹ düğmesi: sütunu ince bir şeride daraltır (dar ekranda / bölünmüş pencerede not alanına yer açar), şeride tıklayınca açılır.
+  const fold=document.createElement('button'); fold.type='button'; fold.className='pane-collapse';
+  fold.innerHTML='<span class="pane-collapse-chev" aria-hidden="true">‹</span><span class="pane-collapse-label"></span>';
+  fold.querySelector('.pane-collapse-label').textContent=p.querySelector('.sidebar-top h2')?.textContent.trim()||p.getAttribute('aria-label')||'';
+  fold.setAttribute('aria-label',(p.getAttribute('aria-label')||'Sütun')+': aç / daralt');
+  fold.addEventListener('click',()=>{st.c[k]=!st.c[k]; apply(); save(); fold.focus();});
+  p.prepend(fold);
+  for(const edge of ['left','right']){
+   const h=document.createElement('div'); h.className='pane-resize'; h.dataset.edge=edge;
+   h.title='Genişliği ayarlamak için sürükle (çift tık: varsayılan)'; p.append(h);
+   h.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return; e.preventDefault(); try{h.setPointerCapture(e.pointerId);}catch{}
+    const startX=e.clientX, startW=st.w[k], sign=edge==='right'?1:-1; document.documentElement.classList.add('pane-resizing');
+    const move=ev=>{st.w[k]=Math.round(Math.max(160,Math.min(startW+sign*(ev.clientX-startX),760))); apply();};
+    const up=()=>{h.removeEventListener('pointermove',move); h.removeEventListener('pointerup',up); h.removeEventListener('pointercancel',up);
+     document.documentElement.classList.remove('pane-resizing'); save();};
+    h.addEventListener('pointermove',move); h.addEventListener('pointerup',up); h.addEventListener('pointercancel',up);
+   });
+   h.addEventListener('dblclick',()=>{st.w[k]=DEF.w[k]; apply(); save();});
+  }
+ }
+ apply();
+ // Yer daralınca (yapışkan sütun açılınca, pencere küçülünce) gizlenen sütuna göre yeniden kurulur.
+ new ResizeObserver(()=>apply()).observe(layout.parentElement);
+ single.addEventListener('change',apply);
 });

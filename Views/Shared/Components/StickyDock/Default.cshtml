@@ -1,9 +1,12 @@
 @model List<ABAPKnowledgeBase.Models.StickyNote>
 @* Sağda sabit yapışkan notlar sütunu. Açık/kapalı durumu tarayıcıda hatırlanır (site.js, _Layout'taki ilk betik). *@
 <aside class="sticky-dock" id="stickyDock" aria-label="Yapışkan notlar" data-sticky-dock>
+ @* Sol kenardan sürüklenerek sütun genişliği ayarlanır (site.js); çift tık varsayılana döndürür. *@
+ <div class="sticky-dock-resize" data-dock-resize role="separator" aria-orientation="vertical" aria-label="Sütun genişliği" title="Genişliği ayarlamak için sürükle (çift tık: varsayılan)" tabindex="0"></div>
  <div class="sticky-dock-head">
   <b>Yapışkan notlar</b><span class="sticky-count" data-sticky-count title="Açık not sayısı">@Model.Count(n => !n.Done)</span>
   <button type="button" class="sticky-dock-add" data-sticky-add title="Yeni yapışkan not" aria-label="Yeni yapışkan not">+</button>
+  <button type="button" class="sticky-dock-side" data-dock-side title="Sütunu öbür tarafa al" aria-label="Yapışkan notlar sütununu öbür tarafa al">⇄</button>
   <button type="button" class="sticky-dock-close" data-dock-toggle title="Sütunu kapat" aria-label="Yapışkan notları kapat">⇥</button>
  </div>
  @Html.AntiForgeryToken()
@@ -12,6 +15,8 @@
   <div class="sticky-board" data-sticky-board>
    @foreach (var n in Model) { <partial name="_Sticky" model="n" /> }
   </div>
+  @* Okunan notun ipuçları yapışkan notların altında. *@
+  @if (ViewData["TipsNote"] is ABAPKnowledgeBase.Models.Note tipsNote) { <partial name="~/Views/Notes/_Tips.cshtml" model="tipsNote" /> }
  </div>
  <template data-sticky-template><partial name="_Sticky" model="new ABAPKnowledgeBase.Models.StickyNote()" /></template>
 </aside>

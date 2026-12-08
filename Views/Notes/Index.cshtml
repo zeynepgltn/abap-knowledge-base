@@ -11,7 +11,11 @@
     string? categoryName = ViewBag.CategoryName;
     bool isListing = selectedCategory.HasValue || !string.IsNullOrWhiteSpace(query);
     int totalNotes = ViewBag.TotalNotes ?? 0;
-    var selectedNote = Model.FirstOrDefault(n => n.Id == selectedNoteId) ?? Model.FirstOrDefault();
+    // Projeler'de ⚙ ile bir firma seçildiyse (not verilmeden) o firmanın ilk sayfası açılır.
+    int? activeCompany = ViewBag.SelectedCompany;
+    var selectedNote = Model.FirstOrDefault(n => n.Id == selectedNoteId)
+        ?? (ViewBag.CompanyGroups is true && activeCompany.HasValue ? Model.FirstOrDefault(n => n.CompanyId == activeCompany) : null)
+        ?? Model.FirstOrDefault();
     bool editing = ViewBag.Edit is true && selectedNote is not null;
     bool creating = ViewBag.Create is true;
     // Projeler kategorisinin alt alanı: firmalar
@@ -21,12 +25,30 @@
     string? companyName = ViewBag.CompanyName;
     bool canReorder = ViewBag.CanReorder is true;
     bool pickCompany = ViewBag.PickCompany is true;
+    bool companyGroups = ViewBag.CompanyGroups is true;
+    int companyNoteCount = companies.FirstOrDefault(c => c.Id == selectedCompany)?.NoteCount ?? 0;
     // Alt kategoriler: kategori açıkken (arama değilken) sayfalar alt kategori başlıkları altında gruplanır.
     // Liste sırası: önce Genel (alt kategorisi olmayanlar, varsa), sonra alt kategoriler kendi sırasıyla.
     var subcategories = ViewBag.Subcategories as List<Subcategory> ?? new();
-    bool grouped = subcategories.Count > 0;
+    bool grouped = subcategories.Count > 0 || companyGroups;
     var listItems = new List<(Subcategory? Group, bool IsHead, Note? Note, int Count)>();
-    if (grouped)
+    if (companyGroups)
+    {
+        // Projeler: her firma bir grup (boş firmalar da bırakma hedefi olarak görünür), firması olmayan sayfalar en sonda.
+        foreach (var f in companies)
+        {
+            var inCompany = Model.Where(n => n.CompanyId == f.Id).ToList();
+            listItems.Add((new Subcategory { Id = f.Id, Name = f.Name }, true, null, inCompany.Count));
+            listItems.AddRange(inCompany.Select(n => ((Subcategory?)new Subcategory { Id = f.Id, Name = f.Name }, false, (Note?)n, 0)));
+        }
+        var loose = Model.Where(n => n.CompanyId is null).ToList();
+        if (loose.Count > 0)
+        {
+            listItems.Add((null, true, null, loose.Count));
+            listItems.AddRange(loose.Select(n => ((Subcategory?)null, false, (Note?)n, 0)));
+        }
+    }
+    else if (grouped)
     {
         var general = Model.Where(n => n.SubcategoryId is null).ToList();
         listItems.Add((null, true, null, general.Count));
@@ -116,10 +138,12 @@ else
         </div>
     }
     <a class="back-link" asp-action="Index"><span aria-hidden="true">←</span> Tüm kategoriler</a>
-    @* Üç kolon: soldan sağa kategoriler, sayfalar, not; bir not açıkken sağda o notun ipuçları (_Tips). *@
+    @* Üç kolon: soldan sağa kategoriler, sayfalar, not; açık notun ipuçları sağdaki yapışkan notlar sütununun altında (_Layout → StickyDock). *@
     bool showTips = selectedNote is not null && !creating;
-    <div class="reading-layout @(showTips ? "has-tips" : "")">
-        <aside class="note-sidebar category-sidebar" aria-label="Kategoriler">
+    if (showTips) { ViewData["TipsNote"] = selectedNote; }
+    @* Sütunlar (data-pane) üstteki ⠿ tutamaçla sürüklenip yer değiştirir, kenarlarından genişletilir (site.js, tarayıcıda hatırlanır). *@
+    <div class="reading-layout" data-panes>
+        <aside class="note-sidebar category-sidebar" aria-label="Kategoriler" data-pane="cats">
            <div class="sidebar-top"><h2>Kategoriler</h2><span>@totalNotes not</span></div>
            @* Ortadaki sayfa listesinden bir not buraya, bir kategorinin (ya da firmanın) üstüne sürüklenirse oraya taşınır (site.js). *@
            <nav class="note-list" data-move-targets>
@@ -129,30 +153,24 @@ else
                <a class="category-row @(c.Id == selectedCategory ? "active" : "")" data-drop-category="@c.Id" asp-action="Index" asp-route-category="@c.Id" aria-current="@(c.Id == selectedCategory ? "page" : null)">
                    <span class="tcode tcode-s">@TCodes.ForCategory(c.Name)</span><span class="category-row-name">@c.Name</span><span class="category-row-count">@c.NoteCount</span>
                </a>
-               @* Projeler açıkken altında firmalar listelenir; her firmanın kendi sayfaları vardır. *@
-               if (c.Id == projectsId && selectedCategory == projectsId)
-               {
-                   foreach (var f in companies)
-                   {
-                       <a class="category-row company-row @(f.Id == selectedCompany ? "active" : "")" data-drop-category="@c.Id" data-drop-company="@f.Id" asp-action="Index" asp-route-category="@c.Id" asp-route-company="@f.Id">
-                           <span>@f.Name</span><span class="category-row-count">@f.NoteCount</span>
-                       </a>
-                   }
-                   <form asp-action="CreateCompany" method="post" class="company-add">
-                       @Html.AntiForgeryToken()
-                       <input name="name" placeholder="Yeni firma adı" maxlength="100" required aria-label="Yeni firma adı" />
-                       <button type="submit" title="Firma ekle">+</button>
-                   </form>
-               }
            }
            </nav>
         </aside>
-        <aside class="note-sidebar" aria-label="Not sayfaları">
-           <div class="sidebar-top"><h2>@(companyName ?? "Sayfalar")</h2><span>@Model.Count sayfa</span>
+        <aside class="note-sidebar" aria-label="Not sayfaları" data-pane="pages">
+           <div class="sidebar-top"><h2>@(companyGroups ? "Firmalar" : companyName ?? "Sayfalar")</h2><span>@(companyGroups ? $"{companies.Count} firma · {Model.Count} sayfa" : $"{Model.Count} sayfa")</span>
+           @if (companyGroups)
+           {
+               @* Yeni firma: Projeler'in sayfa listesinde (firmalar burada gruplar). *@
+               <form asp-action="CreateCompany" method="post" class="company-add">
+                   @Html.AntiForgeryToken()
+                   <input name="name" placeholder="Yeni firma adı" maxlength="100" required aria-label="Yeni firma adı" />
+                   <button type="submit" title="Firma ekle">+</button>
+               </form>
+           }
            @if (selectedCompany.HasValue)
            {
-               @* Firma adı değiştirme ve (boşsa) silme *@
-               <details class="company-tools"><summary>Firma ayarları</summary>
+               @* Aktif firmanın (⚙ ile seçilen ya da açık notun firması) adını değiştirme, dışa aktarma ve silme *@
+               <details class="company-tools" open="@(companyGroups && ViewBag.SelectedNote is null)"><summary>@(companyGroups ? $"{companyName} ayarları" : "Firma ayarları")</summary>
                    <form asp-action="RenameCompany" asp-route-id="@selectedCompany" method="post" class="company-add">
                        @Html.AntiForgeryToken()
                        <input name="name" value="@companyName" maxlength="100" required aria-label="Firma adı" />
@@ -162,12 +180,12 @@ else
                    <div class="company-archive">
                        <a class="company-export" asp-action="ExportCompany" asp-route-id="@selectedCompany" download>⇩ Sayfaları dışa aktar (ZIP)</a>
                        <p class="muted">Resimler, kodlar ve ipuçlarıyla; uygulama olmadan tarayıcıda açılır.</p>
-                       @if (Model.Count > 0)
+                       @if (companyNoteCount > 0)
                        {
                            <form asp-action="DeleteCompanyWithNotes" asp-route-id="@selectedCompany" method="post" class="company-purge"
-                                 data-confirm="“@companyName” firması ve @Model.Count sayfası kalıcı olarak silinecek. Dışa aktardığın ZIP dosyasını USB'ye kaydettiğinden emin misin?">
+                                 data-confirm="“@companyName” firması ve @companyNoteCount sayfası kalıcı olarak silinecek. Dışa aktardığın ZIP dosyasını USB'ye kaydettiğinden emin misin?">
                                @Html.AntiForgeryToken()
-                               <label for="purgeName">Firmayı <b>@Model.Count sayfasıyla</b> silmek için adını yaz:</label>
+                               <label for="purgeName">Firmayı <b>@companyNoteCount sayfasıyla</b> silmek için adını yaz:</label>
                                <input id="purgeName" name="confirmName" autocomplete="off" placeholder="@companyName" required maxlength="100" />
                                <button type="submit" class="danger-link">Firmayı sayfalarıyla sil</button>
                            </form>
@@ -180,7 +198,11 @@ else
                </details>
            }
            </div>
-           @if (canReorder && selectedCategory.HasValue)
+           @if (canReorder && selectedCategory.HasValue && companyGroups)
+           {
+               <div class="reorder-hint"><span>Firmaya tıkla: sayfaları açılır. Sürükle: sırala veya başka firmaya taşı.</span></div>
+           }
+           else if (canReorder && selectedCategory.HasValue)
            {
                <div class="reorder-hint">
                    <span>@(grouped ? "Sürükle: sırala veya başka alt kategoriye taşı" : Model.Count > 1 ? "Sıralamak için sayfaları sürükle" : "")</span>
@@ -196,13 +218,24 @@ else
                {
                    @* Grup başlığı; sürüklenen sayfa başlığın üstüne bırakılırsa o alt kategoriye geçer.
                       Başlığa tıklanınca grup açılır/kapanır (site.js, tarayıcıda hatırlanır). *@
+                   if (companyGroups)
+                   {
+                       @* Firma grubu: başlığa tıklayınca sayfaları açılır/kapanır (başta kapalı); ⚙ firmanın ayarlarını açar.
+                          Sürüklenen sayfa başlığa bırakılırsa o firmaya geçer. *@
+                       var fid = item.Group?.Id;
+                       <div class="note-group company-group @(item.Count == 0 ? "is-empty" : "") @(fid is not null && fid == selectedCompany ? "is-current" : "")" data-sub="@(fid is null ? "c-" : $"c{fid}")" data-company="@(fid?.ToString() ?? "")" role="heading" aria-level="3">
+                           <button type="button" class="note-group-toggle" data-group-toggle aria-expanded="false" title="Sayfaları aç / kapat"><span class="note-group-chev" aria-hidden="true">▾</span><span>@(item.Group?.Name ?? "Firması olmayanlar")</span></button><b data-group-count>@item.Count</b>
+                           @if (fid is not null) { <a class="company-gear" asp-action="Index" asp-route-category="@selectedCategory" asp-route-company="@fid" title="@item.Group!.Name ayarları (ad, ZIP, sil)" aria-label="@item.Group!.Name ayarları">⚙</a> }
+                       </div>
+                       continue;
+                   }
                    <div class="note-group @(item.Count == 0 ? "is-empty" : "")" data-sub="@(item.Group?.Id.ToString() ?? "")" role="heading" aria-level="3">
                        <button type="button" class="note-group-toggle" data-group-toggle aria-expanded="true" title="Aç / kapat"><span class="note-group-chev" aria-hidden="true">▾</span><span>@(item.Group?.Name ?? Subcategory.General)</span></button><b data-group-count>@item.Count</b>
                    </div>
                    continue;
                }
                var n = item.Note!;
-               <a class="note-row @(selectedNote?.Id == n.Id ? "active" : "")" draggable="true" data-id="@n.Id" asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@selectedCompany" asp-route-tag="@selectedTag" asp-route-note="@n.Id">
+               <a class="note-row @(selectedNote?.Id == n.Id ? "active" : "")" draggable="true" data-id="@n.Id" asp-action="Index" asp-route-category="@selectedCategory" asp-route-q="@query" asp-route-company="@(companyGroups ? n.CompanyId : selectedCompany)" asp-route-tag="@selectedTag" asp-route-note="@n.Id">
                    @if (hits.TryGetValue(n.Id, out var hit))
                    {
                        @* Arama sonucu: başlıkta ve pasajda aranan ifade vurgulanır. *@
@@ -220,7 +253,7 @@ else
            }
            </nav>
         </aside>
-        <article class="note-document">
+        <article class="note-document" data-pane="doc">
           @if (creating)
           {
               @* Yeni not sağ panelde açılır; kategori ve (Projeler'deyse) firma hazır seçilidir. *@
@@ -268,6 +301,5 @@ else
           }
           else { <div class="reading-empty">@(searching ? "Sonuç bulunamadı. Daha kısa ya da farklı bir ifade dene." : pickCompany ? "Bir firma seç; sayfaları ortada listelenir." : companyName is not null ? "Bu firmada henüz sayfa yok. \"+ Yeni Not\" ile ekleyebilirsin." : "Bu kategori için henüz bir not bulunmuyor.")</div> }
         </article>
-        @if (showTips) { <partial name="_Tips" model="selectedNote" /> }
     </div>
 }

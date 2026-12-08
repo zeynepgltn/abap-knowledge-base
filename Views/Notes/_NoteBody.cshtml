@@ -30,6 +30,22 @@
                 <span class="img-resize" data-img-resize title="Boyutu değiştirmek için sürükle" aria-hidden="true"></span>
             </figure>
             break;
+        case NoteBody.Kind.Table:
+            var (rows, header, widths) = NoteBody.TableRows(part.Text);
+            <div class="doc-table-wrap" tabindex="0" data-start="@part.Start" style="@(gapStyle == "" ? null : gapStyle)">
+                <table class="doc-table@(widths is null ? "" : " fixed")">
+                    @if (widths is not null)
+                    {
+                        <colgroup>@foreach (var cw in widths) { <col style="width:@(cw.ToString(System.Globalization.CultureInfo.InvariantCulture))%" /> }</colgroup>
+                    }
+                    @for (var ri = 0; ri < rows.Count; ri++)
+                    {
+                        var isHead = header && ri == 0;
+                        <tr>@foreach (var cell in rows[ri]) { if (isHead) { <th>@NoteBody.RenderRuns(cell)</th> } else { <td>@NoteBody.RenderRuns(cell)</td> } }</tr>
+                    }
+                </table>
+            </div>
+            break;
         default:
             <div class="body-text" data-seg="@si" data-start="@part.Start" style="@(gapStyle == "" ? null : gapStyle)">@NoteBody.RenderRuns(part.Text)</div>
             break;

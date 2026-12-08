@@ -6,7 +6,9 @@ namespace ABAPKnowledgeBase.ViewComponents;
 // Her sayfanın sağında sabit duran yapışkan notlar sütunu (OneNote'taki yapışkan notlar gibi).
 // Veritabanına ulaşılamazsa (ör. hata sayfası) sütun hiç gösterilmez.
 public sealed class StickyDockViewComponent(NotesDbContext db, ILogger<StickyDockViewComponent> log) : ViewComponent {
- public async Task<IViewComponentResult> InvokeAsync() {
+ // tipsNote: okunan not varsa ipuçları yapışkan notların altında gösterilir (_Tips).
+ public async Task<IViewComponentResult> InvokeAsync(ABAPKnowledgeBase.Models.Note? tipsNote = null) {
+  ViewData["TipsNote"] = tipsNote;
   try {
    var notes = await db.StickyNotes.AsNoTracking().OrderBy(s => s.Done).ThenBy(s => s.SortOrder).ThenByDescending(s => s.Id).ToListAsync();
    // Resim verisi değil sadece id'ler: resimler <img> ile ayrıca (önbellekten) yüklenir.

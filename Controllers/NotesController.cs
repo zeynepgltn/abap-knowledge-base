@@ -45,27 +45,27 @@ public class NotesController(NotesDbContext db) : Controller {
    .OrderBy(c => c.Name, TurkishOrder).ToList();
   // Firma sadece Projeler kategorisinde anlamlıdır.
   if (category != projectsId) company = null;
-  // Projeler'e tıklanınca sayfalar açılmaz, sadece firmalar listelenir; sayfalar firma seçilince gelir.
-  // Bir nota doğrudan gelindiyse (firma verilmeden) o notun firması seçili açılır.
+  // Projeler: sayfa listesinde bütün firmalar açılır-kapanır gruplar olarak durur, sayfaları altlarında (firma = aktif firma,
+  // ayarları ve yeni not için). Bir nota doğrudan gelindiyse (firma verilmeden) o notun firması aktif olur.
   bool pickCompany = false;
-  if (category.HasValue && category == projectsId && company is null && string.IsNullOrWhiteSpace(q)) {
-   var noteCompany = note.HasValue ? await db.Notes.Where(n => n.Id == note.Value && n.CategoryId == category.Value).Select(n => n.CompanyId).FirstOrDefaultAsync() : null;
-   if (noteCompany.HasValue) company = noteCompany;
-   else if (!note.HasValue) pickCompany = true;
-  }
+  bool companyGroups = category.HasValue && category == projectsId && string.IsNullOrWhiteSpace(q);
+  ViewBag.CompanyGroups = companyGroups;
+  if (companyGroups && company is null && note.HasValue)
+   company = await db.Notes.Where(n => n.Id == note.Value && n.CategoryId == category!.Value).Select(n => n.CompanyId).FirstOrDefaultAsync();
   ViewBag.PickCompany = pickCompany;
   ViewBag.SelectedCompany = company;
   ViewBag.CompanyName = company is null ? null : (ViewBag.Companies as List<CategoryOverview>)!.FirstOrDefault(c => c.Id == company)?.Name;
   if (company.HasValue && ViewBag.CompanyName is null) return NotFound();
   var notes = db.Notes.Include(n => n.Category).Include(n => n.Company).Include(n => n.NoteSources).ThenInclude(s => s.Source).Include(n => n.Subcategory)
    .Include(n => n.NoteTags).ThenInclude(t => t.Tag).AsSplitQuery().AsQueryable();
-  if (company.HasValue) notes = notes.Where(n => n.CompanyId == company.Value);
+  if (company.HasValue && !companyGroups) notes = notes.Where(n => n.CompanyId == company.Value);
   if (!string.IsNullOrWhiteSpace(q)) return View(await Search(notes, q, category, tag));
   if (!category.HasValue || pickCompany) return View(new List<Note>());
   // Kategori listesi elle verilen sırada gösterilir ve sürüklenerek sıralanabilir.
   ViewBag.CanReorder = true;
   // Alt kategoriler: sayfa listesi bunlara göre gruplanır (boş olanlar da bırakma hedefi olarak görünür).
-  ViewBag.Subcategories = await db.Subcategories.Where(s => s.CategoryId == category.Value)
+  // Projeler'de gruplar firmalardır; alt kategori gruplaması kullanılmaz.
+  ViewBag.Subcategories = companyGroups ? new List<Subcategory>() : await db.Subcategories.Where(s => s.CategoryId == category.Value)
    .OrderBy(s => s.SortOrder).ThenBy(s => s.Id).ToListAsync();
   notes = notes.Where(n => n.CategoryId == category.Value).OrderBy(n => n.SortOrder).ThenBy(n => n.Id);
   return View(await notes.Take(1000).ToListAsync());
