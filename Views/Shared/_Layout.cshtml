@@ -48,6 +48,7 @@
             <option value="@TCodes.Home">Notlarım</option>
             <option value="@TCodes.Practice">Kod Pratiği</option>
             <option value="@TCodes.NewNote">Yeni not</option>
+            <option value="@TCodes.Export">ZIP olarak dışa aktar</option>
             @foreach (var c in categories) { <option value="@c.Code">@c.Name</option> }
         </datalist>
         <nav class="menu" aria-label="Ana menü">
@@ -55,6 +56,8 @@
             <a class="menu-link" href="/Pratik" aria-current="@(onPractice ? "page" : null)">Kod Pratiği</a>
             @* Bir kategori/firma listesindeyken yeni not sağ panelde, o kategori seçili açılır; başka yerde ayrı form sayfası. *@
             @if (ViewBag.SelectedCategory is int navCategory) { <a class="action action-new" asp-controller="Notes" asp-action="Index" asp-route-category="@navCategory" asp-route-company="@(ViewBag.SelectedCompany as int?)" asp-route-create="true"><span>Yeni not</span></a> } else { <a class="action action-new" asp-controller="Notes" asp-action="Create"><span>Yeni not</span></a> }
+            @* ZIP: tüm notlar ya da seçilen kategori / alt kategori / firma; açık liste önceden işaretli gelir (NotesController.Export). *@
+            <a class="icon-btn nav-zip" href="/DisariAktar@(ViewBag.SelectedCategory is int zc ? $"?category={zc}" + (ViewBag.SelectedCompany is int zco ? $"&company={zco}" : "") : "")" title="ZIP olarak dışa aktar (ZZIP)" aria-current="@(ViewData["TCode"] as string == TCodes.Export ? "page" : null)"><span aria-hidden="true">⇩</span><span class="nav-label">ZIP</span></a>
             <button type="button" class="icon-btn theme-toggle" id="themeToggle" aria-label="Temayı değiştir" title="Temayı değiştir">☾</button>
             <button type="button" class="icon-btn nav-sticky" data-dock-toggle aria-controls="stickyDock" title="Yapışkan notları aç/kapat"><span aria-hidden="true">📌</span><span class="nav-label">Yapışkan Notlar</span></button>
         </nav>

@@ -176,10 +176,8 @@ else
                        <input name="name" value="@companyName" maxlength="100" required aria-label="Firma adı" />
                        <button type="submit">Kaydet</button>
                    </form>
-                   @* Proje canlıya geçince: önce sayfaları ZIP olarak indir (USB'ye kaydet), sonra firmayı sayfalarıyla sil. *@
+                   @* Proje canlıya geçince: önce sayfaları üst çubuktaki ⇩ ZIP ile indir (USB'ye kaydet), sonra firmayı sayfalarıyla sil. *@
                    <div class="company-archive">
-                       <a class="company-export" asp-action="ExportCompany" asp-route-id="@selectedCompany" download>⇩ Sayfaları dışa aktar (ZIP)</a>
-                       <p class="muted">Resimler, kodlar ve ipuçlarıyla; uygulama olmadan tarayıcıda açılır.</p>
                        @if (companyNoteCount > 0)
                        {
                            <form asp-action="DeleteCompanyWithNotes" asp-route-id="@selectedCompany" method="post" class="company-purge"

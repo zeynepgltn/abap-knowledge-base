@@ -346,11 +346,55 @@ public class NotesController(NotesDbContext db) : Controller {
   return RedirectToAction(nameof(Index), new { category = await ProjectsId() });
  }
 
- // Proje canlıya geçince: firmanın bütün sayfaları ZIP olarak indirilir (tarayıcı nereye kaydedeceğini sorar, ör. USB bellek).
- [HttpGet]
- public async Task<IActionResult> ExportCompany(int id) {
-  var export = await CompanyExport.BuildAsync(db, id);
-  if (export is null) return NotFound();
+ // Not formundaki kategori önerisi (site.js): başlık, açıklama ve koda göre en uygun kategori; öneri yoksa 204.
+ // Veri değiştirmez, sadece okur.
+ public sealed record SuggestRequest(string? Title, string? Body, string? Code);
+ [HttpPost("/Notes/SuggestCategory")][IgnoreAntiforgeryToken]
+ public async Task<IActionResult> SuggestCategory([FromBody] SuggestRequest r, [FromServices] ICategorySuggester suggester) {
+  var cats = (await db.Categories.AsNoTracking().OrderBy(c => c.Id).Select(c => new { c.Id, c.Name }).ToListAsync()).Select(c => (c.Id, c.Name)).ToList();
+  var s = suggester.Suggest(r.Title, r.Body, r.Code, cats);
+  if (s is null) return NoContent();
+  return Json(new { id = s.CategoryId, name = s.Name, code = TCodes.ForCategory(s.Name), confidence = s.Confidence, hits = s.Hits,
+   alternatives = s.Alternatives.Select(x => new { id = x.Id, name = x.Name, code = TCodes.ForCategory(x.Name) }) });
+ }
+ // Üst çubuktaki ⇩ ZIP: hangi notların dışa aktarılacağı seçilir (tümü, kategori, alt kategori, firma).
+ // category/company: açık olan liste önceden işaretli gelir.
+ [HttpGet("/DisariAktar")]
+ public async Task<IActionResult> Export(int? category, int? company) {
+  var projects = await ProjectsId();
+  var cats = await db.Categories.AsNoTracking().OrderBy(c => c.Id).Select(c => new { c.Id, c.Name }).ToListAsync();
+  var byCat = await db.Notes.GroupBy(n => n.CategoryId).Select(g => new { g.Key, Count = g.Count(),
+   General = g.Count(n => n.SubcategoryId == null), NoCompany = g.Count(n => n.CompanyId == null) }).ToDictionaryAsync(x => x.Key);
+  var subs = await db.Subcategories.AsNoTracking().OrderBy(s => s.SortOrder).ThenBy(s => s.Id)
+   .Select(s => new { s.Id, s.CategoryId, s.Name, Count = s.Notes.Count }).ToListAsync();
+  var companies = await db.Companies.AsNoTracking().OrderBy(c => c.Name)
+   .Select(c => new { c.Id, c.Name, Count = c.Notes.Count }).ToListAsync();
+  var tree = cats.Select(c => {
+   var counts = byCat.GetValueOrDefault(c.Id);
+   var parts = new List<NoteExport.Part>();
+   if (c.Id == projects) {
+    parts.AddRange(companies.Select(co => new NoteExport.Part("co", co.Id, co.Name, co.Count, co.Id == company)));
+    if (counts?.NoCompany > 0) parts.Add(new NoteExport.Part("noco", c.Id, "Firması olmayanlar", counts.NoCompany, false));
+   } else {
+    var own = subs.Where(s => s.CategoryId == c.Id).ToList();
+    if (own.Count > 0) {
+     if (counts?.General > 0) parts.Add(new NoteExport.Part("gen", c.Id, Subcategory.General, counts.General, false));
+     parts.AddRange(own.Select(s => new NoteExport.Part("sub", s.Id, s.Name, s.Count, false)));
+    }
+   }
+   return new NoteExport.Group(c.Id, c.Name, counts?.Count ?? 0, c.Id == category && company is null, parts);
+  }).ToList();
+  ViewBag.TotalNotes = tree.Sum(t => t.Count);
+  return View(tree);
+ }
+ // Seçilen notların ZIP'i: all=true hepsi; cat/sub/gen/co/noco seçimin parçaları (NoteExport.Selection).
+ [HttpGet("/DisariAktar/zip")]
+ public async Task<IActionResult> ExportZip(bool all, int[]? cat, int[]? sub, int[]? gen, int[]? co, int[]? noco) {
+  var export = await NoteExport.BuildAsync(db, new NoteExport.Selection(all, cat ?? [], sub ?? [], gen ?? [], co ?? [], noco ?? []));
+  if (export is null) {
+   TempData["Flash"] = "Dışa aktarılacak not yok: en az bir dolu bölüm seç."; TempData["FlashType"] = "W";
+   return RedirectToAction(nameof(Export));
+  }
   return File(export.Zip, "application/zip", export.FileName);
  }
  // Firmayı sayfalarıyla (resim, etiket bağı, kaynak bağı, ipucu dahil) siler. Yanlışlıkla silinmesin diye firma adı aynen yazılmalı.

@@ -266,7 +266,7 @@ main:focus { outline: none; }
 .skip-link:focus-visible { transform: none; outline-color: var(--text-strong); }
 
 .wrap { width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 24px; }
-.wrap.wide { max-width: 1640px; }
+.wrap.wide { max-width: none; } /* Okuma ekranı ve geniş sayfalar pencerenin tamamını kullanır (sağda-solda boşluk kalmaz). */
 
 main.wrap { padding-top: 8px; padding-bottom: 64px; min-height: calc(100vh - 61px - var(--status-h)); }
 
@@ -410,6 +410,9 @@ header.session-bar {
 .theme-toggle { font-size: 17px; transition: transform .3s var(--ease); }
 .theme-toggle:hover { transform: rotate(-24deg); }
 .nav-sticky .nav-label { font-size: 14px; }
+.nav-zip { text-decoration: none; }
+.nav-zip .nav-label { font-size: 13px; font-family: var(--f-mono); font-weight: 700; letter-spacing: .04em; }
+.nav-zip[aria-current="page"] { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- Butonlar ---------- */
 .action,
@@ -1306,15 +1309,12 @@ button.image-remove { position: absolute; top: 2px; right: 2px; width: 24px; hei
 .sticky .sticky-image button:hover { background: var(--danger); color: #fff; transform: scale(1.1); }
 @media (hover: none) { .sticky .sticky-image button { opacity: 1; } }
 
-/* "Yapışkan Notlar" düğmesi: yer varken üst çubuğun en sağına yaslanır
-   (panel açıkken panel sütununun üstüne, kapalıyken sayfanın sağ kenarına). */
+/* "Yapışkan Notlar" düğmesi: panel sağda açıkken panel sütununun üstüne yaslanır; kapalıyken menünün sonunda durur
+   (üst çubuk tam genişlikte olduğu için sağ kenara sabitlenirse "Yeni not"un üstüne biner). */
 .nav-sticky > span[aria-hidden] { display: inline-block; transition: transform .2s var(--ease); }
 .nav-sticky:hover > span[aria-hidden] { transform: rotate(-20deg) translateY(-1px); }
 @media (min-width: 1200px) {
     html:not([data-dock="closed"]) .nav-sticky { position: absolute; right: 24px; top: 50%; translate: 0 -50%; }
-}
-@media (min-width: 1520px) {
-    html[data-dock="closed"] .nav-sticky { position: absolute; right: 24px; top: 50%; translate: 0 -50%; }
 }
 
 /* Okuma ekranındaki küçük bağlantılar da en az 28 px yükseklikte tıklanır. */
@@ -1438,8 +1438,7 @@ main.wrap.wide { container-type: inline-size; }
 /* Firma ayarları › dışa aktar ve sayfalarıyla sil */
 .company-archive { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; padding: 10px 0; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
 .company-archive .muted { margin: 0; font-size: 12px; }
-.company-export { font-weight: 600; color: var(--accent); text-decoration: none; }
-.company-export:hover { text-decoration: underline; text-underline-offset: 3px; }
+.company-archive:not(:has(form)) { display: none; }
 .company-purge { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .company-purge label { margin: 0; font-size: 12.5px; font-weight: 500; }
 .company-purge input { padding: 6px 8px; font-size: 13px; }
@@ -1528,7 +1527,6 @@ mark.hl:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hl-bg) 60%, var(-
 /* ---------- Nota özel ipuçları (_Tips): notun sağında sütun ---------- */
 .reading-layout.has-tips { grid-template-columns: 250px 290px minmax(0, 1fr) 320px; }
 /* İpuçları sütunu varken sayfa, yapışkan sütuna kadar olan boş alanı da kullanır. */
-.wrap.wide:has(.reading-layout.has-tips) { max-width: 1920px; }
 .note-tips {
     position: sticky;
     top: calc(61px + 12px);
@@ -1594,6 +1592,9 @@ mark.hl.hl-red:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hl-red-bg)
 mark.hl.hl-u { background: transparent; color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: currentColor; }
 mark.hl.hl-u:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: none; }
 .hl-u-icon { display: inline-block; width: 12px; font-weight: 700; text-align: center; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+/* Vurgu işaretleri (⟦ ⟧ ⟪ ⟫ ⟬ ⟭) için genişliği sıfır, boş glifli yazı tipi: düzenleme kutusunda işaretler görünmez kaldığı halde
+   yer kaplayıp vurgulu metni içeri itmesin. Sadece bu karakterlere uygulanır (unicode-range); site.js kutuların yazı tipinin başına ekler. */
+@font-face { font-family: "HLMarks"; src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMnvJeNkAAACsAAAAYGNtYXAADCggAAABDAAAACxnbHlmAAAAAAAAATgAAAAMaGVhZF8eQOUAAAFEAAAANmhoZWEDIf86AAABfAAAACRobXR4AAAAAAAAAaAAAAAUbG9jYQAYAB4AAAG0AAAAFG1heHAACgACAAAByAAAACBuYW1lCN4Y0gAAAegAAACOcG9zdP+fADIAAAJ4AAAAIAAEAAABkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABOT05FAEAn5iftAyD/OAAAAyAAyAAAAAEAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEACAAAAAEAAQAAQAAJ+3//wAAJ+b//9gbAAEAAAAAAAAAAAAAAAAAAAAAAAEAAAABAADYLqefXw889QALA+gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAIAAAAAAAAAAQAAAyD/OAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYABgAGAAYABgAGAAYABgAGAAEAAAAJAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAEADYAAwABBAkAAQAOAAAAAwABBAkAAgAOAA4AAwABBAkABAAeABwAAwABBAkABgAeADoASABMAE0AYQByAGsAcwBSAGUAZwB1AGwAYQByAEgATABNAGEAcgBrAHMAIABSAGUAZwB1AGwAYQByAEgATABNAGEAcgBrAHMALQBSAGUAZwB1AGwAYQByAAAAAwAAAAAAAP+cADIAAAAAAAAAAAAAAAAAAAAAAAAAAA==) format("truetype"); unicode-range: U+27E6-27ED; font-display: block; }
 /* Ayna: kutunun arkasında aynı metin; vurgular renkli, ⟦ ⟧ ⟪ ⟫ işaretleri görünmez. Kutunun yazısı saydam, imleç görünür. */
 .hl-mirror {
     position: absolute; z-index: 0; pointer-events: none; overflow: hidden;
@@ -1705,6 +1706,8 @@ html[data-dock-side="left"] .sticky-dock-tab:hover { transform: translateX(4px);
     html[data-dock-side="left"]:not([data-dock="closed"]) body { padding-right: 0; padding-left: var(--dock-w); }
     html[data-dock-side="left"]:not([data-dock="closed"]) body > header { margin-right: 0; padding-right: 0; margin-left: calc(-1 * var(--dock-w)); padding-left: var(--dock-w); }
     html[data-dock-side="left"]:not([data-dock="closed"]) .sticky-dock { transform: none; }
+    /* Sütun soldayken 📌 düğmesi sağ kenara sabitlenmez, menüde kalır (yoksa "Yeni not"un üstüne biner). */
+    html[data-dock-side="left"]:not([data-dock="closed"]) .nav-sticky { position: static; translate: none; }
 }
 
 /* Sütun genişliği ayarlanmış tablo (ayraç satırındaki tire sayıları): tam genişlik, sütunlar yüzdeyle. */
@@ -1724,3 +1727,42 @@ html[data-dock-side="left"] .sticky-dock-tab:hover { transform: translateX(4px);
 .company-group:hover .company-gear, .company-group .company-gear:focus-visible, .company-group.is-current .company-gear { opacity: 1; }
 .company-group .company-gear:hover { color: var(--accent); background: var(--row-hover); }
 .company-group.is-current .note-group-toggle { color: var(--accent); }
+
+/* ---------- ZIP olarak dışa aktar (/DisariAktar) ---------- */
+/* Üstte tek tıkla "Tüm notları indir", altında kategori › alt kategori / firma ağacı; kısmen seçili kategori yarım işaretli (site.js). */
+.export-all { margin: 0 0 16px; }
+.export-all .action { min-height: 44px; padding: 0 20px; }
+.export-count { margin-left: 6px; padding: 1px 7px; border-radius: 4px; background: color-mix(in srgb, var(--on-accent) 16%, transparent); font-family: var(--f-mono); font-size: 12px; font-weight: 600; }
+.export-form { max-width: 760px; }
+.export-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.export-head h2 { margin: 0; font-size: 16px; }
+.export-quick { display: flex; gap: 8px; }
+.export-quick button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.export-tree, .export-tree ul { list-style: none; margin: 0; padding: 0; }
+.export-tree > li { border-top: 1px solid var(--border-soft); }
+.export-tree ul { padding: 0 0 8px 34px; }
+.export-tree summary { display: flex; align-items: center; gap: 6px; padding-left: 4px; cursor: pointer; list-style: none; }
+.export-tree summary::-webkit-details-marker { display: none; }
+.export-tree summary::before { content: "▸"; width: 14px; color: var(--muted); font-size: 12px; transition: transform .15s var(--ease); }
+.export-tree details[open] > summary::before { transform: rotate(90deg); }
+.export-solo { padding-left: 24px; }
+.form-card .export-row { display: flex; align-items: center; gap: 10px; flex: 1; min-height: 40px; margin: 0; font-size: 14px; font-weight: 550; color: var(--text); cursor: pointer; }
+.export-row input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+.export-name { flex: 1; min-width: 0; }
+.export-n { min-width: 26px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-family: var(--f-mono); font-size: 11px; font-weight: 600; text-align: center; }
+.form-card .export-part { min-height: 34px; font-weight: 500; }
+.export-row.is-empty, .export-cat.is-empty .export-row { color: var(--muted); cursor: default; }
+.export-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.export-foot .action[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* Not formunda kategori önerisi (site.js): seçicinin altında tek satır; öneriye tıklayınca kategori seçilir. */
+.cat-suggest { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.cat-suggest[hidden] { display: none; }
+.cat-suggest-label { font-weight: 650; color: var(--text); }
+.cat-suggest-pick, .cat-suggest-pick:hover {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px;
+    border: 1px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft, transparent);
+    color: var(--text-strong); font-size: 13px; font-weight: 600; box-shadow: none; transform: none;
+}
+.cat-suggest-pick:hover { border-style: solid; color: var(--accent); }
+.cat-suggest-why { font-size: 12px; }

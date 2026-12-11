@@ -19,6 +19,8 @@ builder.Services.AddHostedService<BackupScheduler>();
 // Kapanışta (Ctrl+C) son yedeğin bitmesine zaman tanı.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromMinutes(2));
 builder.Services.AddScoped<SessionInfo>();
+// Not yazılırken kategori önerisi (kural tabanlı). Kendi modelini yazarsan burada onunla değiştir.
+builder.Services.AddSingleton<ICategorySuggester, KeywordCategorySuggester>();
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/Error"); app.UseHsts(); }

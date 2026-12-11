@@ -1,0 +1,64 @@
+@model List<ABAPKnowledgeBase.Services.NoteExport.Group>
+@using ABAPKnowledgeBase.Services
+@{
+    ViewData["Title"] = "ZIP olarak dışa aktar";
+    ViewData["TCode"] = TCodes.Export;
+    ViewData["Description"] = "Notların tamamını ya da seçtiğin kategori, alt kategori ve firmaları ZIP olarak indir.";
+    int total = ViewBag.TotalNotes;
+    // Parça türü → ZIP isteğindeki parametre adı (NotesController.ExportZip).
+    static string Param(string kind) => kind switch { "co" => "co", "noco" => "noco", "gen" => "gen", _ => "sub" };
+}
+<section class="screen-head">
+    <div class="screen-title"><span class="tcode">@TCodes.Export</span><h1>ZIP olarak dışa aktar</h1></div>
+    <p class="muted">İndirmek istediğin bölümleri işaretle. ZIP'te her sayfa resimleri, kodları ve ipuçlarıyla ayrı bir HTML dosyası olur; uygulama olmadan tarayıcıda açılır (index.html).</p>
+</section>
+@* Tümünü indir: tek tık, seçim gerekmez. *@
+<div class="export-all">
+    <a class="action" href="/DisariAktar/zip?all=true" download>⇩ Tüm notları indir <span class="export-count">@total sayfa</span></a>
+</div>
+@* Seçili bölümler: kategori kutusu altındakilerin hepsini seçer; kısmen seçili kategori yarım işaretli görünür (site.js data-export). *@
+<form class="form-card export-form" method="get" action="/DisariAktar/zip" data-export>
+    <div class="export-head">
+        <h2>Bölüm seç</h2>
+        <div class="export-quick">
+            <button type="button" class="secondary" data-export-all="true">Hepsini seç</button>
+            <button type="button" class="secondary" data-export-all="false">Temizle</button>
+        </div>
+    </div>
+    <ul class="export-tree">
+        @foreach (var g in Model)
+        {
+            var anyChecked = g.Checked || g.Parts.Any(p => p.Checked);
+            var row = $"<label class=\"export-row\"><input type=\"checkbox\" name=\"cat\" value=\"{g.Id}\" data-count=\"{g.Count}\"{(g.Checked ? " checked" : "")}{(g.Count == 0 ? " disabled" : "")} /><span class=\"tcode tcode-s\">{TCodes.ForCategory(g.Name)}</span><span class=\"export-name\">{System.Net.WebUtility.HtmlEncode(g.Name)}</span><span class=\"export-n\">{g.Count}</span></label>";
+            <li class="export-cat @(g.Count == 0 ? "is-empty" : "")">
+                @if (g.Parts.Count == 0)
+                {
+                    <div class="export-solo">@Html.Raw(row)</div>
+                }
+                else
+                {
+                    @* ▸ ile açılır: alt kategoriler / firmalar tek tek seçilebilir. *@
+                    <details open="@anyChecked">
+                        <summary>@Html.Raw(row)</summary>
+                        <ul>
+                            @foreach (var p in g.Parts)
+                            {
+                                <li>
+                                    <label class="export-row export-part @(p.Count == 0 ? "is-empty" : "")">
+                                        <input type="checkbox" name="@Param(p.Kind)" value="@p.Id" data-count="@p.Count" checked="@(p.Checked || g.Checked)" disabled="@(p.Count == 0)" />
+                                        <span class="export-name">@p.Name</span>
+                                        <span class="export-n">@p.Count</span>
+                                    </label>
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </li>
+        }
+    </ul>
+    <div class="export-foot">
+        <span class="muted" data-export-summary>Seçili: 0 sayfa</span>
+        <button type="submit" class="action" data-export-submit disabled>⇩ Seçilenleri indir (ZIP)</button>
+    </div>
+</form>

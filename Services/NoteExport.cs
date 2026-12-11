@@ -8,22 +8,42 @@ using ABAPKnowledgeBase.Models;
 using Microsoft.EntityFrameworkCore;
 namespace ABAPKnowledgeBase.Services;
 
-// Bir firmanın (Projeler › firma) bütün sayfalarını ZIP olarak dışa aktarır; uygulama olmadan okunabilsin diye:
-//   index.html             : sayfa listesi (alt kategoriye göre), çift tıklayınca tarayıcıda açılır
+// Seçilen notları (tümü, kategoriler, alt kategoriler, firmalar) ZIP olarak dışa aktarır; uygulama olmadan okunabilsin diye:
+//   index.html             : sayfa listesi (kategori › alt kategori / firma), çift tıklayınca tarayıcıda açılır
 //   sayfalar/NNN-ad.html   : her sayfa; metin, kod blokları, resimler, ABAP kodu, etiket, kaynak, ipuçları
 //   resimler/<not>-<sıra>  : sayfalardaki resimler
 //   notlar.json            : ham veri (gövde, kod, etiket, kaynak, ipucu, tarihler, resim dosyaları)
-// Proje canlıya geçince sayfalar USB'ye alınıp veritabanından silinebilsin diye (NotesController.ExportCompany / DeleteCompanyWithNotes).
-public static partial class CompanyExport {
+// Üst çubuktaki ⇩ ZIP (NotesController.Export) seçimi buraya verir. Proje canlıya geçince firmanın sayfaları
+// USB'ye alınıp veritabanından silinebilir (DeleteCompanyWithNotes).
+public static partial class NoteExport {
  public sealed record Result(string FileName, byte[] Zip, int Pages, int Images);
+ // Seçim ekranının ağacı: kategori ve altındaki parçalar (Kind: sub = alt kategori, gen = "Genel", co = firma, noco = firmasızlar).
+ public sealed record Part(string Kind, int Id, string Name, int Count, bool Checked);
+ public sealed record Group(int Id, string Name, int Count, bool Checked, List<Part> Parts);
 
- public static async Task<Result?> BuildAsync(NotesDbContext db, int companyId) {
-  var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId);
-  if (company is null) return null;
-  var notes = await db.Notes.AsNoTracking().Where(n => n.CompanyId == companyId)
-   .Include(n => n.Category).Include(n => n.Subcategory).Include(n => n.Images)
+ /// <summary>Dışa aktarılacak notlar. Bir not, seçimlerden herhangi birine uyuyorsa alınır.
+ /// Categories: kategorinin tamamı; Subcategories: alt kategori; GeneralOf: kategorinin alt kategorisiz ("Genel") notları;
+ /// Companies: firma; NoCompanyOf: kategorinin firmasız notları (Projeler).</summary>
+ public sealed record Selection(bool All, int[] Categories, int[] Subcategories, int[] GeneralOf, int[] Companies, int[] NoCompanyOf) {
+  public bool IsEmpty => !All && Categories.Length + Subcategories.Length + GeneralOf.Length + Companies.Length + NoCompanyOf.Length == 0;
+ }
+
+ public static async Task<Result?> BuildAsync(NotesDbContext db, Selection sel) {
+  if (sel.IsEmpty) return null;
+  var q = db.Notes.AsNoTracking();
+  if (!sel.All) {
+   var (cats, subs, gen, cos, noco) = (sel.Categories, sel.Subcategories, sel.GeneralOf, sel.Companies, sel.NoCompanyOf);
+   q = q.Where(n => cats.Contains(n.CategoryId)
+    || (n.SubcategoryId != null && subs.Contains(n.SubcategoryId.Value))
+    || (n.SubcategoryId == null && gen.Contains(n.CategoryId))
+    || (n.CompanyId != null && cos.Contains(n.CompanyId.Value))
+    || (n.CompanyId == null && noco.Contains(n.CategoryId)));
+  }
+  var notes = await q.Include(n => n.Category).Include(n => n.Subcategory).Include(n => n.Company).Include(n => n.Images)
    .Include(n => n.NoteTags).ThenInclude(t => t.Tag).Include(n => n.NoteSources).ThenInclude(s => s.Source)
-   .AsSplitQuery().OrderBy(n => n.SortOrder).ThenBy(n => n.Id).ToListAsync();
+   .AsSplitQuery().OrderBy(n => n.CategoryId).ThenBy(n => n.SortOrder).ThenBy(n => n.Id).ToListAsync();
+  if (notes.Count == 0) return null;
+  var title = await Title(db, sel, notes);
   var ids = notes.Select(n => n.Id).ToList();
   var tips = (await db.NoteTips.AsNoTracking().Where(t => ids.Contains(t.NoteId)).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToListAsync())
    .GroupBy(t => t.NoteId).ToDictionary(g => g.Key, g => g.Select(t => t.Text).ToList());
@@ -47,20 +67,32 @@ public static partial class CompanyExport {
      imageCount++;
     }
     var noteTips = tips.GetValueOrDefault(n.Id) ?? [];
-    await Write(zip, file, Encoding.UTF8.GetBytes(Page(company.Name, n, imageFiles, noteTips, now)));
+    await Write(zip, file, Encoding.UTF8.GetBytes(Page(title, n, imageFiles, noteTips, now)));
     json.Add(new {
      n.Id, n.Title, Body = n.Body, n.Code,
-     Category = n.Category?.Name, Subcategory = n.Subcategory?.Name, Company = company.Name,
+     Category = n.Category?.Name, Subcategory = n.Subcategory?.Name, Company = n.Company?.Name,
      Tags = n.TagNames.ToList(), Sources = n.SourceList.Select(NoteLinks.FormatSource).ToList(),
      Tips = noteTips, n.CreatedAt, n.UpdatedAt, n.SortOrder, Page = file,
      Images = n.Images.OrderBy(i => i.Order).Select(i => new { i.Order, i.ContentType, File = imageFiles[i.Order], i.OcrText }).ToList(),
     });
    }
-   await Write(zip, "index.html", Encoding.UTF8.GetBytes(Index(company.Name, pages, now)));
-   await Write(zip, "notlar.json", JsonSerializer.SerializeToUtf8Bytes(new { Company = company.Name, ExportedAt = now, Pages = json },
+   await Write(zip, "index.html", Encoding.UTF8.GetBytes(Index(title, pages, now)));
+   await Write(zip, "notlar.json", JsonSerializer.SerializeToUtf8Bytes(new { Title = title, ExportedAt = now, Pages = json },
     new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
   }
-  return new Result($"{Slug(company.Name)}-sayfalar-{now:yyyyMMdd-HHmm}.zip", ms.ToArray(), notes.Count, imageCount);
+  return new Result($"{Slug(title)}-{now:yyyyMMdd-HHmm}.zip", ms.ToArray(), notes.Count, imageCount);
+ }
+
+ // ZIP'in başlığı ve dosya adı: tümü → "Tüm notlar"; tek kategori / firma / alt kategori → onun adı; karışık seçim → "Seçili notlar".
+ private static async Task<string> Title(NotesDbContext db, Selection sel, List<Note> notes) {
+  if (sel.All) return "Tüm notlar";
+  var parts = sel.Categories.Length + sel.Subcategories.Length + sel.GeneralOf.Length + sel.Companies.Length + sel.NoCompanyOf.Length;
+  if (parts == 1) {
+   if (sel.Categories.Length == 1) return notes[0].Category?.Name ?? "Notlar";
+   if (sel.Companies.Length == 1) return await db.Companies.Where(c => c.Id == sel.Companies[0]).Select(c => c.Name).FirstOrDefaultAsync() ?? "Firma";
+   if (sel.Subcategories.Length == 1) return $"{notes[0].Category?.Name} - {notes[0].Subcategory?.Name}";
+  }
+  return notes.Select(n => n.CategoryId).Distinct().Count() == 1 && notes[0].Category is { } c ? $"{c.Name} - seçili" : "Seçili notlar";
  }
 
  private static async Task Write(ZipArchive zip, string name, byte[] data) {
@@ -116,11 +148,11 @@ public static partial class CompanyExport {
   .group { margin-top: 28px; font-weight: 700; border-bottom:1px solid var(--line); padding-bottom:4px; }
   """;
 
- private static string Page(string company, Note n, Dictionary<int, string> images, List<string> tips, DateTime now) {
+ private static string Page(string title, Note n, Dictionary<int, string> images, List<string> tips, DateTime now) {
   var sb = new StringBuilder();
-  sb.Append($"<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{H(n.Title)} · {H(company)}</title><style>{Css}</style></head><body><main>");
-  sb.Append($"<a href=\"../index.html\">← {H(company)} sayfaları</a>");
-  sb.Append($"<div class=\"muted\" style=\"margin-top:18px\">{H(n.Category?.Name)} › {H(company)}{(n.Subcategory is null ? "" : $" › {H(n.Subcategory.Name)}")}</div>");
+  sb.Append($"<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{H(n.Title)} · {H(title)}</title><style>{Css}</style></head><body><main>");
+  sb.Append($"<a href=\"../index.html\">← {H(title)}</a>");
+  sb.Append($"<div class=\"muted\" style=\"margin-top:18px\">{H(Path(n))}</div>");
   sb.Append($"<h1>{H(n.Title)}</h1><div class=\"muted\">Oluşturma: {n.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm} · Son düzenleme: {n.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm}</div>");
   foreach (var seg in NoteBody.Parse(n.Body)) {
    switch (seg.Kind) {
@@ -163,16 +195,26 @@ public static partial class CompanyExport {
   return sb.ToString();
  }
 
- private static string Index(string company, List<(Note Note, string File)> pages, DateTime now) {
+ // Kategori › firma › alt kategori (olanlar).
+ private static string Path(Note n) =>
+  string.Join(" › ", new[] { n.Category?.Name ?? "Kategorisiz", n.Company?.Name, n.Subcategory?.Name }.Where(x => !string.IsNullOrEmpty(x)));
+
+ private static string Index(string title, List<(Note Note, string File)> pages, DateTime now) {
   var sb = new StringBuilder();
-  sb.Append($"<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{H(company)} sayfaları</title><style>{Css}</style></head><body><main>");
-  sb.Append($"<div class=\"muted\">Projeler</div><h1>{H(company)}</h1><div class=\"muted\">{pages.Count} sayfa · dışa aktarma: {now:dd.MM.yyyy HH:mm}</div>");
-  // Alt kategorisi olanlar kendi başlıkları altında, olmayanlar "Genel"de (uygulamadaki sırayla).
-  foreach (var g in pages.GroupBy(p => p.Note.Subcategory?.Name).OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Min(p => p.Note.Subcategory?.SortOrder ?? 0))) {
-   if (pages.Any(p => p.Note.Subcategory is not null)) sb.Append($"<div class=\"group\">{H(g.Key ?? Subcategory.General)}</div>");
-   sb.Append("<ul class=\"list\">");
-   foreach (var (n, file) in g) sb.Append($"<li><a href=\"{file}\">{H(n.Title)}</a> <span class=\"muted\">{n.UpdatedAt.ToLocalTime():dd.MM.yyyy}</span></li>");
-   sb.Append("</ul>");
+  sb.Append($"<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{H(title)}</title><style>{Css}</style></head><body><main>");
+  sb.Append($"<div class=\"muted\">ABAP Bilgi Bankası</div><h1>{H(title)}</h1><div class=\"muted\">{pages.Count} sayfa · dışa aktarma: {now:dd.MM.yyyy HH:mm}</div>");
+  // Kategori sırasıyla; içinde firma ya da alt kategori başlıkları (uygulamadaki sırayla), başlıksızlar ("Genel") önce.
+  foreach (var cat in pages.GroupBy(p => p.Note.Category?.Name ?? "Kategorisiz")) {
+   sb.Append($"<h2>{H(cat.Key)}</h2>");
+   var groups = cat.GroupBy(p => p.Note.Company?.Name ?? p.Note.Subcategory?.Name)
+    .OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Min(p => p.Note.Company is null ? p.Note.Subcategory?.SortOrder ?? 0 : 0)).ThenBy(g => g.Key);
+   var titled = cat.Any(p => p.Note.Company is not null || p.Note.Subcategory is not null);
+   foreach (var g in groups) {
+    if (titled) sb.Append($"<div class=\"group\">{H(g.Key ?? (cat.Any(p => p.Note.Company is not null) ? "Firması olmayanlar" : Subcategory.General))}</div>");
+    sb.Append("<ul class=\"list\">");
+    foreach (var (n, file) in g) sb.Append($"<li><a href=\"{file}\">{H(n.Title)}</a> <span class=\"muted\">{n.UpdatedAt.ToLocalTime():dd.MM.yyyy}</span></li>");
+    sb.Append("</ul>");
+   }
   }
   sb.Append("<p class=\"muted\" style=\"margin-top:40px\">Ham veri: notlar.json (metin, kod, etiket, kaynak, ipucu ve resim dosyaları).</p></main></body></html>");
   return sb.ToString();

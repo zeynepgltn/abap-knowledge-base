@@ -29,6 +29,8 @@
 }
 <label asp-for="Code">ABAP kodu (isteğe bağlı)</label><textarea asp-for="Code" rows="7" class="code-input" placeholder="DATA(...)"></textarea>
 <label asp-for="CategoryId">Ana kategori</label><select asp-for="CategoryId" asp-items="ViewBag.CategoryItems" id="CategoryId" data-projects-id="@ViewBag.ProjectsCategoryId"><option value="0">Kategori seç</option></select>
+@* Kategori önerisi: başlık, açıklama ve koda göre (KeywordCategorySuggester); seçili kategoriden farklıysa görünür, tıklayınca seçer (site.js). *@
+<div class="cat-suggest" data-cat-suggest hidden aria-live="polite"></div>
 @* Alt kategori: seçenekler seçili kategoriye göre süzülür (site.js); kategorinin alt kategorisi yoksa alan gizlenir. *@
 @{ var subItems = ViewBag.SubcategoryItems as List<ABAPKnowledgeBase.Models.Subcategory> ?? new(); }
 <div id="subcategoryField" class="subcategory-field" data-subcategory-field><label asp-for="SubcategoryId">Alt kategori</label><select asp-for="SubcategoryId" id="SubcategoryId"><option value="">Genel</option>@foreach (var s in subItems) { <option value="@s.Id" data-category="@s.CategoryId" selected="@(s.Id == Model.SubcategoryId)">@s.Name</option> }</select></div>

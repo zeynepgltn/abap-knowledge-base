@@ -1078,6 +1078,8 @@ document.addEventListener('DOMContentLoaded',()=>{
  const ro=new ResizeObserver(entries=>{for(const en of entries){const t=en.target; if(t._hlMirror)syncStyle(t,t._hlMirror);}});
  const attach=t=>{
   if(t._hlMirror||!t.isConnected)return;
+  // İşaret karakterleri sıfır genişlikli yazı tipiyle çizilir (site.css HLMarks): vurgulu metin içeri kaymaz, ayna aynı yazı tipini kopyalar.
+  const ff=getComputedStyle(t).fontFamily; if(!ff.includes('HLMarks'))t.style.fontFamily='HLMarks, '+ff;
   const parent=t.parentElement; if(getComputedStyle(parent).position==='static')parent.style.position='relative';
   const m=document.createElement('div'); m.className='hl-mirror'; m.setAttribute('aria-hidden','true');
   parent.insertBefore(m,t); t._hlMirror=m; t.dataset.hlField='';
@@ -1536,4 +1538,82 @@ document.addEventListener('DOMContentLoaded',()=>{
  // Yer daralınca (yapışkan sütun açılınca, pencere küçülünce) gizlenen sütuna göre yeniden kurulur.
  new ResizeObserver(()=>apply()).observe(layout.parentElement);
  single.addEventListener('change',apply);
+});
+
+// ZIP olarak dışa aktar (/DisariAktar): kategori kutusu altındaki bölümlerin hepsini seçer/bırakır; bölümlerin bir kısmı
+// seçiliyse kategori yarım işaretli olur (gönderilmez, sadece seçili bölümler gider). Altta seçili sayfa sayısı yazar.
+document.addEventListener('DOMContentLoaded',()=>{
+ const form=document.querySelector('[data-export]'); if(!form)return;
+ const cats=[...form.querySelectorAll('.export-cat')].map(li=>({box:li.querySelector('input[name="cat"]'),parts:[...li.querySelectorAll('.export-part input:not(:disabled)')]}));
+ const summary=form.querySelector('[data-export-summary]'), submit=form.querySelector('[data-export-submit]');
+ const refresh=()=>{
+  let pages=0;
+  for(const c of cats){
+   if(c.box.disabled)continue;
+   if(c.parts.length){
+    const on=c.parts.filter(p=>p.checked);
+    c.box.checked=on.length===c.parts.length; c.box.indeterminate=on.length>0&&!c.box.checked;
+    pages+=c.box.checked?+c.box.dataset.count:on.reduce((n,p)=>n+ +p.dataset.count,0);
+   } else if(c.box.checked) pages+=+c.box.dataset.count;
+  }
+  summary.textContent=`Seçili: ${pages} sayfa`; submit.disabled=pages===0;
+ };
+ form.addEventListener('change',e=>{
+  const c=cats.find(c=>c.box===e.target); if(c)c.parts.forEach(p=>p.checked=c.box.checked);
+  refresh();
+ });
+ form.querySelectorAll('[data-export-all]').forEach(b=>b.addEventListener('click',()=>{
+  const on=b.dataset.exportAll==='true';
+  for(const c of cats){if(c.box.disabled)continue; c.box.checked=on; c.parts.forEach(p=>p.checked=on);}
+  refresh();
+ }));
+ // Kategorinin tamamı seçiliyse bölümleri ayrıca gönderme (adres kısa kalsın); yarım seçili kategori zaten gönderilmez.
+ form.addEventListener('submit',()=>{
+  for(const c of cats)if(c.box.checked)c.parts.forEach(p=>p.disabled=true);
+  setTimeout(()=>cats.forEach(c=>c.parts.forEach(p=>p.disabled=false)),0);
+ });
+ refresh();
+});
+
+// Kategori önerisi: not formunda başlık / açıklama / kod yazılırken (yazmaya ara verince) sunucu en uygun kategoriyi söyler
+// (/Notes/SuggestCategory). Öneri seçili kategoriden farklıysa seçicinin altında görünür; tıklayınca o kategori seçilir.
+// Projeler seçiliyken öneri gösterilmez (firma notu metinden ayırt edilemez).
+document.addEventListener('DOMContentLoaded',()=>{
+ const box=document.querySelector('[data-cat-suggest]'), select=document.querySelector('#CategoryId'); if(!box||!select)return;
+ const form=select.form;
+ const field=n=>form.querySelector(`[name="${n}"]`);
+ let timer=0, last='', ctrl=null, current=null;
+ const render=()=>{
+  const s=current, picked=select.value;
+  // Seçili kategori zaten öneriyse sadece (varsa) ikinci seçenek gösterilir; gösterilecek bir şey yoksa satır gizlenir.
+  const opts=s&&picked!==select.dataset.projectsId?[s,...(s.alternatives||[])].filter(o=>String(o.id)!==picked):[];
+  if(!opts.length){box.hidden=true; box.replaceChildren(); return;}
+  const label=document.createElement('span'); label.className='cat-suggest-label'; label.textContent=String(s.id)===picked?'Diğer seçenek:':'Önerilen:';
+  const items=opts.map((o,i)=>{
+   const b=document.createElement('button'); b.type='button'; b.className='cat-suggest-pick'; b.dataset.id=o.id;
+   b.title=o===s&&s.hits?.length?`İpuçları: ${s.hits.join(', ')}`:'Bu kategoriyi seç';
+   const code=document.createElement('span'); code.className='tcode tcode-s'; code.textContent=o.code;
+   b.append(code,' ',o.name); return i>0?[document.createTextNode(' ya da '),b]:[b];
+  }).flat();
+  const why=document.createElement('span'); why.className='cat-suggest-why muted';
+  if(s.hits?.length&&opts[0]===s)why.textContent=`(${s.hits.slice(0,3).join(', ')})`;
+  box.replaceChildren(label,...items,why); box.hidden=false;
+ };
+ const ask=async()=>{
+  const data={title:field('Title')?.value||'',body:field('Body')?.value||'',code:field('Code')?.value||''};
+  const key=JSON.stringify(data); if(key===last)return; last=key;
+  ctrl?.abort(); ctrl=new AbortController();
+  try{
+   const r=await fetch('/Notes/SuggestCategory',{method:'POST',headers:{'Content-Type':'application/json'},body:key,signal:ctrl.signal});
+   current=r.status===200?await r.json():null; render();
+  }catch(e){if(e.name!=='AbortError'){current=null; render();}}
+ };
+ form.addEventListener('input',e=>{if(e.target===select)return; clearTimeout(timer); timer=setTimeout(ask,700);});
+ select.addEventListener('change',render);
+ box.addEventListener('click',e=>{
+  const b=e.target.closest('.cat-suggest-pick'); if(!b)return;
+  select.value=b.dataset.id; select.dispatchEvent(new Event('change',{bubbles:true})); select.focus();
+ });
+ // Yeni notta alanlar dolu açıldıysa (ör. hata sonrası form geri geldi) hemen sor; düzenlemede ancak yazınca.
+ if(select.value==='0')ask();
 });
